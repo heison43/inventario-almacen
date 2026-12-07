@@ -296,15 +296,18 @@ export async function getLocation(id) {
 
 export async function updateLocation(id, changes) {
   const db = await getDB();
-  const current = await db.get('locations', id);
-  if (!current) return null;
+  const tx = db.transaction('locations', 'readwrite');
+  const current = await tx.store.get(id);
+  if (!current) { await tx.done; return null; }
+  if (locationIsClosed(current) && changes.status && !locationIsClosed({status:changes.status})) { await tx.done; return current; }
   const updated = {
     ...current,
     ...changes,
     sync_status: changes.sync_status || 'pending',
     updated_at: new Date().toISOString()
   };
-  await db.put('locations', updated);
+  await tx.store.put(updated);
+  await tx.done;
   return updated;
 }
 
@@ -321,7 +324,8 @@ export async function updateLocationsBulk(updates = []) {
     if (!id) continue;
     const current = await store.get(id);
     if (!current) continue;
-    const changes = update.changes || {};
+    const changes = { ...(update.changes || {}) };
+    if (locationIsClosed(current) && changes.status && !locationIsClosed({status:changes.status})) delete changes.status;
     const updated = {
       ...current,
       ...changes,
@@ -402,6 +406,20 @@ export async function finalizeLocationLocally(locationId) {
   const now = new Date().toISOString();
   const updated = { ...location, status:'finalizada', finished_at:now, updated_at:now, sync_status:'pending' };
   await store.put(updated);
+  await tx.done;
+  return updated;
+}
+
+// Reapertura explícita desde el panel de administración. La autorización definitiva
+// y la auditoría de la operación deberán ser aplicadas en el servidor.
+export async function reopenLocationLocally(locationId, user) {
+  if (user?.role !== 'admin') throw new Error('Solo el administrador puede solicitar reapertura.');
+  const db = await getDB();
+  const tx = db.transaction('locations', 'readwrite');
+  const current = await tx.store.get(locationId);
+  if (!locationIsClosed(current)) { await tx.done; throw new Error('La ubicación no está finalizada.'); }
+  const updated = { ...current, status: 'en_conteo', finished_at: null, sync_status: 'pending', updated_at: new Date().toISOString() };
+  await tx.store.put(updated);
   await tx.done;
   return updated;
 }

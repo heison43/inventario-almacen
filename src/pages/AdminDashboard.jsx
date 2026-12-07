@@ -1,6 +1,6 @@
 import { FileSpreadsheet, RefreshCw, Trash2, UsersRound } from 'lucide-react';
 import { useEffect, useMemo, useState } from 'react';
-import { listAppUsers, listCampaigns, listLocations, updateLocation, updateLocationsBulk } from '../lib/db.js';
+import { listAppUsers, listCampaigns, listLocations, reopenLocationLocally, updateLocation, updateLocationsBulk } from '../lib/db.js';
 import { autoDetectMapping, createCampaignFromRows, parseInventoryFile, REQUIRED_FIELDS } from '../lib/importInventory.js';
 import { deriveZoneFromLocation, formatNumber, statusLabel } from '../lib/utils.js';
 import { isSupabaseConfigured } from '../lib/supabaseClient.js';
@@ -147,6 +147,15 @@ export default function AdminDashboard({ user, onOpenReconciliation }) {
         locations: campaign.locations.map((location) => updatedById.has(location.id) ? { ...location, ...updatedById.get(location.id) } : location)
       };
     }));
+  }
+
+  async function reopenLocation(location) {
+    if (!window.confirm('¿Reabrir ' + location.location + '? Verifica previamente que la zona siga bloqueada en WMS o que el procedimiento autorice la corrección.')) return;
+    try {
+      const updated = await reopenLocationLocally(location.id, user);
+      updateCampaignLocationState(location.id, updated);
+      setMessage('Ubicación reabierta localmente. Sincroniza y coordina con el equipo antes de continuar.');
+    } catch (error) { setMessage(error.message); }
   }
 
   async function assignLocation(locationId, changes) {
@@ -449,7 +458,7 @@ export default function AdminDashboard({ user, onOpenReconciliation }) {
                       {campaign.locations.map((location) => (
                         <tr key={location.id}>
                           <td><strong>{location.location}</strong></td>
-                          <td><span className={`status-pill ${location.status}`}>{statusLabel(location.status)}</span></td>
+                          <td><span className={`status-pill ${location.status}`}>{statusLabel(location.status)}</span>{location.status === "finalizada" && <button type="button" className="secondary-button" onClick={() => reopenLocation(location)}>Reabrir</button>}</td>
                           <td>
                             <select value={location.assigned_group || ''} onChange={(e) => assignLocation(location.id, { assigned_group: e.target.value || null })}>
                               <option value="">Sin grupo</option>

@@ -12,13 +12,14 @@ import {
   listSnapshotByLocation,
   saveFoundItem,
   updateGroupCount,
-  updateLocation
+  updateLocation,
+  finalizeLocationLocally
 } from '../lib/db.js';
 import { exportLocalBackup } from '../lib/reconciliation.js';
 import { isSupabaseConfigured } from '../lib/supabaseClient.js';
 import { pullLocationFromSupabase } from '../lib/remoteSync.js';
 import { formatNumber, getStatusFromDifference, statusLabel } from '../lib/utils.js';
-import { parsePhysicalQuantity } from '../lib/countIntegrity.js';
+import { parsePhysicalQuantity, locationIsClosed } from '../lib/countIntegrity.js';
 
 const MATERIAL_CONDITIONS = [
   { value: 'buen_estado', label: 'Buen estado' },
@@ -199,6 +200,7 @@ export default function CountPage({ user, campaignId, locationId, onBack }) {
     }
   }
 
+  const closed = locationIsClosed(location);
   const groupedRows = useMemo(() => groupSnapshotRows(snapshotRows, groupCounts, foundItems), [snapshotRows, groupCounts, foundItems]);
 
   const scanResult = useMemo(() => scannedLabel ? matchMaterialQr(scannedLabel, location?.location, groupedRows) : null, [scannedLabel, location, groupedRows]);
@@ -228,7 +230,7 @@ export default function CountPage({ user, campaignId, locationId, onBack }) {
   }
 
   function prepareFoundFromQr() {
-    if (!scannedLabel || scanResult?.matches.length) return;
+    if (closed || !scannedLabel || scanResult?.matches.length) return;
     setFoundForm({
       material_code: scannedLabel.materialCode,
       material_name: '',
@@ -254,12 +256,13 @@ export default function CountPage({ user, campaignId, locationId, onBack }) {
   }, [groupedRows]);
 
   async function saveGroupChange(item, changes) {
-    if (item.is_found) return;
+    if (closed || item.is_found) return;
     let physicalQty;
     try { physicalQty = changes.physical_qty !== undefined ? parsePhysicalQuantity(changes.physical_qty) : item.count?.physical_qty; }
     catch (error) { setMessage(error.message); return; }
     if (changes.condition_qty !== undefined && (!Number.isFinite(changes.condition_qty) || changes.condition_qty < 0)) { setMessage('Cantidad afectada inválida.'); return; }
     const status = getStatusFromDifference(physicalQty, item.system_qty);
+    try {
     const updated = await updateGroupCount(item, {
       physical_qty: physicalQty,
       status,
@@ -276,10 +279,12 @@ export default function CountPage({ user, campaignId, locationId, onBack }) {
       const exists = current.some((row) => row.id === updated.id);
       return exists ? current.map((row) => (row.id === updated.id ? updated : row)) : [...current, updated];
     });
+    } catch (error) { setMessage('No se guardó el conteo: ' + error.message); }
   }
 
   async function addFoundItem(event) {
     event.preventDefault();
+    if (closed) return;
     if (!foundForm.material_code.trim() || foundForm.physical_qty === '') {
       setMessage('Para agregar un código nuevo debes ingresar mínimo código y cantidad física.');
       return;
@@ -292,6 +297,7 @@ export default function CountPage({ user, campaignId, locationId, onBack }) {
       if (affected > physical) throw new Error('La cantidad afectada no puede superar la cantidad física.');
     } catch (error) { setMessage(error.message); return; }
 
+    try {
     await saveFoundItem({
       campaign_id: campaignId,
       location_id: locationId,
@@ -310,6 +316,7 @@ export default function CountPage({ user, campaignId, locationId, onBack }) {
       registered_by: user.email
     });
 
+    } catch (error) { setMessage('No se guardó el material: ' + error.message); return; }
     setFoundForm({ material_code: '', material_name: '', material_name_cn: '', unit: '', batch: '', physical_qty: '', material_condition: 'buen_estado', condition_qty: '', comment: '' });
     setShowFoundForm(false);
     setMessage('Código nuevo agregado con cantidad sistema 0. Quedará como encontrado físico en conciliación.');
@@ -318,13 +325,14 @@ export default function CountPage({ user, campaignId, locationId, onBack }) {
 
 
   async function updateFoundItem(item, changes) {
-    if (!item.is_found || !item.found_record) return;
+    if (closed || !item.is_found || !item.found_record) return;
     const current = item.found_record;
     let physical, affected;
     try {
       physical = changes.physical_qty !== undefined ? (parsePhysicalQuantity(changes.physical_qty) ?? 0) : Number(current.physical_qty || 0);
       affected = changes.condition_qty !== undefined ? (parsePhysicalQuantity(changes.condition_qty) ?? 0) : Number(current.condition_qty || 0);
     } catch (error) { setMessage(error.message); return; }
+    try {
     const updated = await saveFoundItem({
       ...current,
       ...changes,
@@ -335,32 +343,26 @@ export default function CountPage({ user, campaignId, locationId, onBack }) {
     });
 
     setFoundItems((currentRows) => currentRows.map((row) => (row.id === updated.id ? updated : row)));
+    } catch (error) { setMessage('No se guardó el material: ' + error.message); }
   }
 
   async function removeFoundItem(item) {
-    if (!item.is_found || !item.id) return;
+    if (closed || !item.is_found || !item.id) return;
     const ok = window.confirm(`¿Eliminar el código nuevo ${item.material_code}? Esta acción se sincronizará con Supabase.`);
     if (!ok) return;
-    await deleteFoundItem(item.id);
+    try { await deleteFoundItem(item.id); } catch (error) { setMessage(error.message); return; }
     setFoundItems((currentRows) => currentRows.filter((row) => row.id !== item.id));
     setMessage('Código nuevo eliminado. Recuerda sincronizar para aplicar el cambio en Supabase.');
   }
 
   async function finishLocation() {
-    if (!snapshotRows.length && !location?.created_from_physical && !String(locationId).startsWith('loc_found_')) {
-      setMessage('No se puede finalizar: falta descargar la base de esta ubicación.'); return;
-    }
-    if (groupedRows.some((item) => item.count?.physical_qty != null && (Number(item.count.condition_qty || 0) > Number(item.count.physical_qty) || Number(item.count.condition_qty || 0) < 0 || Number(item.count.physical_qty) < 0))) {
-      setMessage('Revisa cantidades físicas y afectadas antes de finalizar.'); return;
-    }
-    const pending = stats.pendiente;
-    if (pending > 0) {
-      setMessage(`No se puede finalizar la ubicación. Aún quedan ${pending} códigos pendientes por contar.`);
-      return;
-    }
-    const updated = await updateLocation(locationId, { status: 'finalizada', finished_at: new Date().toISOString() });
-    if (updated) setLocation(updated);
-    setMessage('Ubicación finalizada localmente. Confirma la sincronización antes de liberar la zona en WMS.');
+    if (closed) return;
+    try {
+      const updated = await finalizeLocationLocally(locationId);
+      setLocation(updated);
+      setShowFoundForm(false);
+      setMessage('Ubicación finalizada localmente. Confirma la sincronización antes de liberar la zona en WMS.');
+    } catch (error) { setMessage(error.message); }
   }
 
   function backup() {
@@ -397,12 +399,13 @@ export default function CountPage({ user, campaignId, locationId, onBack }) {
           <p>{campaign.name} · {location.warehouse} · Zona {location.zone}{location.assigned_group ? ` · ${location.assigned_group}` : ''}</p>
         </div>
         <div className="button-row">
-          <button className="secondary-button" onClick={() => setShowFoundForm(true)}><Plus size={16} /> Agregar código nuevo</button>
+          <button className="secondary-button" disabled={closed} onClick={() => setShowFoundForm(true)}><Plus size={16} /> Agregar código nuevo</button>
           <button className="secondary-button" onClick={backup}><Download size={16} /> Respaldo local</button>
-          <button className="primary-button" onClick={finishLocation}><CheckCircle2 size={16} /> Finalizar ubicación</button>
+          <button className="primary-button" disabled={closed} onClick={finishLocation}><CheckCircle2 size={16} /> Finalizar ubicación</button>
         </div>
       </div>
 
+      {closed && <div className="info-box" role="status">Ubicación finalizada: consulta en solo lectura. Solicita al administrador una reapertura si necesitas corregirla. La liberación de WMS es un paso independiente.</div>}
       <div className="stats-grid six-cols">
         <Stat label="Total códigos" value={stats.total} />
         <Stat label="OK" value={stats.ok} />
@@ -443,13 +446,13 @@ export default function CountPage({ user, campaignId, locationId, onBack }) {
           {scanResult.matches.some(item => item.count?.physical_qty != null) && <p>Este código ya tiene cantidad registrada en al menos una línea. Verifica antes de modificarla.</p>}
           {!scanResult.matches.length && <p>El código no aparece en la base local de esta ubicación. Confirma que la base esté descargada antes de registrarlo como encontrado.</p>}
           <div className="button-row">
-            {!scanResult.matches.length && (snapshotRows.length > 0 || String(locationId).startsWith('loc_found_')) && <button type="button" className="secondary-button" onClick={prepareFoundFromQr}>Preparar material encontrado</button>}
+            {!closed && !scanResult.matches.length && (snapshotRows.length > 0 || String(locationId).startsWith('loc_found_')) && <button type="button" className="secondary-button" onClick={prepareFoundFromQr}>Preparar material encontrado</button>}
             <button type="button" className="secondary-button" onClick={() => { setScannedLabel(null); setQuery(''); }}>Limpiar escaneo</button>
           </div>
         </div>
       )}
 
-      {showFoundForm && (
+      {!closed && showFoundForm && (
         <form className="found-form" onSubmit={addFoundItem}>
           <div className="section-title compact">
             <div>
@@ -546,7 +549,7 @@ export default function CountPage({ user, campaignId, locationId, onBack }) {
                     <td>{formatNumber(item.system_qty)}</td>
                     <td>
                       <input
-                        className="qty-input"
+                        className="qty-input" disabled={closed}
                         type="number"
                         step="0.001"
                         value={physical ?? ''}
@@ -557,7 +560,7 @@ export default function CountPage({ user, campaignId, locationId, onBack }) {
                     </td>
                     <td>
                       <select
-                        className="compact-select"
+                        className="compact-select" disabled={closed}
                         value={item.count?.material_condition || 'buen_estado'}
                         onClick={(event) => event.stopPropagation()}
                         onFocus={() => setSelectedRowId(item.id)}
@@ -568,7 +571,7 @@ export default function CountPage({ user, campaignId, locationId, onBack }) {
                     </td>
                     <td>
                       <input
-                        className="small-number-input"
+                        className="small-number-input" disabled={closed}
                         type="number"
                         step="0.001"
                         value={item.count?.condition_qty ?? ''}
@@ -579,7 +582,7 @@ export default function CountPage({ user, campaignId, locationId, onBack }) {
                     </td>
                     <td>
                       <input
-                        className="comment-input"
+                        className="comment-input" disabled={closed}
                         value={item.count?.comment || ''}
                         onClick={(event) => event.stopPropagation()}
                         onFocus={() => setSelectedRowId(item.id)}
@@ -612,11 +615,11 @@ export default function CountPage({ user, campaignId, locationId, onBack }) {
                           </div>
                           {item.is_found && (
                             <div className="found-edit-grid" onClick={(event) => event.stopPropagation()}>
-                              <label>Código<input value={item.found_record?.material_code || ''} onChange={(e) => updateFoundItem(item, { material_code: e.target.value.trim() })} /></label>
-                              <label>Descripción<input value={item.found_record?.material_name || ''} onChange={(e) => updateFoundItem(item, { material_name: e.target.value })} /></label>
-                              <label>Descripción en chino<input value={item.found_record?.material_name_cn || ''} onChange={(e) => updateFoundItem(item, { material_name_cn: e.target.value })} /></label>
-                              <label>UM<input value={item.found_record?.unit || ''} onChange={(e) => updateFoundItem(item, { unit: e.target.value })} /></label>
-                              <label>Lote<input value={item.found_record?.batch || 'S/L'} onChange={(e) => updateFoundItem(item, { batch: e.target.value || 'S/L' })} /></label>
+                              <label>Código<input disabled={closed} value={item.found_record?.material_code || ''} onChange={(e) => updateFoundItem(item, { material_code: e.target.value.trim() })} /></label>
+                              <label>Descripción<input disabled={closed} value={item.found_record?.material_name || ''} onChange={(e) => updateFoundItem(item, { material_name: e.target.value })} /></label>
+                              <label>Descripción en chino<input disabled={closed} value={item.found_record?.material_name_cn || ''} onChange={(e) => updateFoundItem(item, { material_name_cn: e.target.value })} /></label>
+                              <label>UM<input disabled={closed} value={item.found_record?.unit || ''} onChange={(e) => updateFoundItem(item, { unit: e.target.value })} /></label>
+                              <label>Lote<input disabled={closed} value={item.found_record?.batch || 'S/L'} onChange={(e) => updateFoundItem(item, { batch: e.target.value || 'S/L' })} /></label>
                             </div>
                           )}
                         </div>
