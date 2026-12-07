@@ -1,8 +1,9 @@
 import { useCallback, useEffect, useState } from 'react';
 import { Download, RefreshCw, HardDrive, ShieldCheck } from 'lucide-react';
-import { createOperationalBackup, getPendingInventorySummary, listGroupConflicts, listLocalGroupCountsForInspection } from '../lib/db.js';
+import { createOperationalBackup, getPendingInventorySummary, listGroupConflicts, listLocalGroupCountsForInspection, recoverMissingGroupCounts } from '../lib/db.js';
 
 import { inspectBackup, compareBackupCounts } from '../lib/backupInspection.js';
+import { getCurrentProfile } from '../lib/authService.js';
 
 const LABELS = {
   campaigns: 'Campañas', locations: 'Ubicaciones', snapshot: 'Base de inventario',
@@ -12,11 +13,12 @@ const LABELS = {
   review_recounts: 'Reconteos', review_recount_lines: 'Detalle de reconteos'
 };
 
-export default function SyncCenterPage({ onSync, syncBusy, lastSync, onlineMode }) {
+export default function SyncCenterPage({ user, onSync, syncBusy, lastSync, onlineMode }) {
   const [summary, setSummary] = useState(null);
   const [conflicts, setConflicts] = useState([]);
   const [inspection, setInspection] = useState(null);
   const [inspecting, setInspecting] = useState(false);
+  const [recovering, setRecovering] = useState(false);
   const [network, setNetwork] = useState(() => navigator.onLine);
   const [storage, setStorage] = useState('No comprobado');
   const [message, setMessage] = useState('');
@@ -62,10 +64,26 @@ export default function SyncCenterPage({ onSync, syncBusy, lastSync, onlineMode 
       const summary = inspectBackup(backup);
       const current = await listLocalGroupCountsForInspection();
       const comparison = compareBackupCounts(backup,current);
-      setInspection({name:file.name,summary,comparison});
+      setInspection({name:file.name,summary,comparison,backup});
       setMessage('Inspección de respaldo terminada. No se importaron registros ni se modificó Supabase.');
     } catch (error) { setMessage('No se pudo inspeccionar el respaldo: '+error.message); }
     finally { setInspecting(false); }
+  }
+
+  async function recover() {
+    if(!inspection || user?.role!=='admin' || !network || !onlineMode || syncBusy || recovering) return;
+    if(!window.confirm('Recuperar únicamente los conteos pendientes ausentes de este respaldo. Verifica que el archivo sea autorizado y que las zonas sigan bloqueadas en WMS. Los registros quedarán pendientes con tu cuenta de administrador y no se enviarán automáticamente. Conserva el archivo original. ¿Continuar?')) return;
+    setRecovering(true);
+    try {
+      const profile=await getCurrentProfile();
+      if(!profile || profile.role!=='admin' || profile.id!==user.id) throw new Error('No se pudo validar la sesión administrativa.');
+      const report=await recoverMissingGroupCounts(inspection.backup,profile);
+      const comparison=compareBackupCounts(inspection.backup,await listLocalGroupCountsForInspection());
+      setInspection(previous=>previous?{...previous,comparison}:null);
+      setMessage('Recuperación local: '+report.recovered+' añadidos, '+report.existing+' existentes sin modificar, '+report.unavailable+' sin base o ubicación abierta, '+report.invalid+' inválidos. Revisa los recuperados antes de sincronizar. No se modificó Supabase.');
+      await refresh();
+    } catch(error){setMessage('No se completó la recuperación: '+error.message);}
+    finally{setRecovering(false);}
   }
 
   async function backup() {
@@ -82,7 +100,7 @@ export default function SyncCenterPage({ onSync, syncBusy, lastSync, onlineMode 
       anchor.click();
       anchor.remove();
       setTimeout(() => URL.revokeObjectURL(url), 1000);
-      setMessage('Respaldo generado. Verifica que el archivo se haya descargado. La restauración automática aún no está habilitada.');
+      setMessage('Respaldo generado. Verifica que el archivo se haya descargado. La recuperación de conteos requiere una inspección y autorización administrativa.');
     } catch (error) { setMessage('No se pudo generar el respaldo: ' + error.message); }
     finally { setExporting(false); }
   }
@@ -99,7 +117,7 @@ export default function SyncCenterPage({ onSync, syncBusy, lastSync, onlineMode 
     </div>
     <p>Un total de cero solo confirma que no hay cambios pendientes identificados en este navegador. No certifica que todos los equipos hayan terminado.</p>
     <div className="button-row" style={{flexWrap:'wrap'}}>
-      <button className="primary-button" type="button" onClick={onSync} disabled={syncBusy || !network || !onlineMode}><RefreshCw size={16}/> {syncBusy ? 'Sincronizando...' : 'Sincronizar ahora'}</button>
+      <button className="primary-button" type="button" onClick={onSync} disabled={syncBusy || recovering || !network || !onlineMode}><RefreshCw size={16}/> {syncBusy ? 'Sincronizando...' : 'Sincronizar ahora'}</button>
       <button className="secondary-button" type="button" onClick={backup} disabled={exporting}><Download size={16}/> {exporting ? 'Generando...' : 'Respaldo de emergencia JSON'}</button>
       <button className="secondary-button" type="button" onClick={persist}><HardDrive size={16}/> Proteger almacenamiento local</button>
     </div>
@@ -123,8 +141,8 @@ export default function SyncCenterPage({ onSync, syncBusy, lastSync, onlineMode 
     </section>}
     <section className="found-form" aria-label="Inspección de respaldo">
       <h3>Inspeccionar respaldo JSON</h3>
-      <p>Comprueba la estructura y compara conteos pendientes con este navegador. El archivo se lee localmente. No restaura ni envía datos.</p>
-      <label>Seleccionar respaldo <input type="file" accept=".json,application/json" onChange={inspectFile} disabled={inspecting}/></label>
+      <p>Comprueba la estructura y compara conteos pendientes con este navegador. El archivo se lee localmente. La inspección no restaura ni envía datos.</p>
+      <label>Seleccionar respaldo <input type="file" accept=".json,application/json" onChange={inspectFile} disabled={inspecting||recovering}/></label>
       {inspecting && <p>Analizando archivo...</p>}
       {inspection && <>
         <p><strong>{inspection.name}</strong> · Fecha: {inspection.summary.exportedAt || 'No disponible'}</p>
@@ -139,7 +157,11 @@ export default function SyncCenterPage({ onSync, syncBusy, lastSync, onlineMode 
         </tbody></table></div>
         {inspection.comparison.rows.length>100 && <p>Se muestran los primeros 100 conteos; los totales incluyen todos.</p>}
         <p>La comparación es solo contra la copia local; no confirma si el servidor ya recibió el registro.</p>
-        <button type="button" className="secondary-button" onClick={()=>setInspection(null)}>Cerrar inspección</button>
+        {user?.role==='admin' && <>
+          <p>Recuperación limitada a conteos agrupados pendientes ausentes, con base local y campaña activa. No recupera encontrados, eliminaciones, reconteos ni cierres. Requiere revalidar la cuenta en línea.</p>
+          <button type="button" className="primary-button" disabled={recovering||syncBusy||!network||!onlineMode||!inspection.comparison.missing} onClick={recover}>{recovering?'Recuperando…':'Recuperar conteos ausentes'}</button>
+        </>}
+        <button type="button" className="secondary-button" disabled={recovering} onClick={()=>setInspection(null)}>Cerrar inspección</button>
       </>}
     </section>
     <h3>Detalle por tipo</h3>

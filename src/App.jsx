@@ -165,7 +165,7 @@ export default function App() {
       syncMessage={syncMessage}
       onlineMode={isSupabaseConfigured}
     >
-      {view === 'sync-center' && <SyncCenterPage onSync={handleSync} syncBusy={syncBusy} lastSync={lastSync} onlineMode={isSupabaseConfigured} />}
+      {view === 'sync-center' && <SyncCenterPage user={user} onSync={handleSync} syncBusy={syncBusy} lastSync={lastSync} onlineMode={isSupabaseConfigured} />}
       {view === 'admin' && <AdminDashboard user={user} onOpenReconciliation={openReconciliation} />}
       {view === 'counter' && <CounterDashboard user={user} onOpenCount={openCount} />}
       {view === 'count' && countTarget && (

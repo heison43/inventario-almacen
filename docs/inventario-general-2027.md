@@ -53,3 +53,10 @@ Se interpreta el formato de etiqueta WMS separado por comas: código, ubicación
 - Vista opcional por material con cantidad física, estado, afectación, observación, detalle de lotes, navegación y guardado explícito en IndexedDB. Se conserva la tabla tradicional.
 - El QR, búsqueda y filtros se integran con la nueva vista. Guardar y siguiente prioriza códigos pendientes; cero es explícito. No se registra nada por escanear. El modo rápido impide finalizar con borrador sin guardar y advierte al navegar o cerrar la pestaña.
 - Probar en Android/iOS y sin conexión, incluyendo cambios de filtro, cierre, validación de decimales, materiales encontrados y guardado fallido. No se ha ejecutado la compilación completa.
+
+
+## Entrega: recuperación parcial de respaldos
+- La cuenta administrativa se revalida en línea antes de recuperar. El archivo debe proceder de una fuente autorizada; no hay firma digital del respaldo.
+- Se recuperan únicamente conteos agrupados pendientes sin registro local existente, con snapshot coincidente, campaña activa y ubicación abierta. Se reconstruyen identificadores desde la base local, validan cantidades, y se registra la cuenta administradora como responsable de la recuperación. Conservar el respaldo original para evidencia.
+- Los recuperados permanecen pendientes sin revisión base remota: si ya existe un conteo distinto en Supabase, la protección de concurrencia impide sustituirlo. No se sincroniza automáticamente ni se modifican registros existentes. No restaura encontrados, cierres, campañas, eliminaciones o reconteos.
+- Confirmar que la zona siga bloqueada en WMS antes de recuperar, y realizar pruebas en entorno de desarrollo. No sustituye auditoría ni autorización del lado del servidor.
