@@ -25,3 +25,12 @@ Se interpreta el formato de etiqueta WMS separado por comas: código, ubicación
 - El centro de sincronización muestra pendientes locales por tipo y ubicación; permite exportar una copia JSON de los almacenes operativos (sin credenciales) y solicitar almacenamiento persistente al navegador. El archivo es información interna: conservarlo en un destino autorizado. La restauración automática no está habilitada.
 - El botón Salir comprueba los pendientes locales y utiliza cierre de sesión local de Supabase para no invalidar las sesiones de los demás equipos que usan la cuenta general.
 - No se habilita todavía la reapertura offline tras cerrar completamente la aplicación: antes se debe aislar la información local por identidad y definir una sesión offline limitada y validada. Las pruebas de compilación, conexión, recuperación y concurrencia siguen pendientes.
+
+
+## Entrega: cierre y edición local segura
+- La finalización se realiza mediante una sola transacción IndexedDB que lee la base, los conteos y los encontrados persistidos. Cero explícito es válido; una fila sin cantidad no lo es. Una ubicación encontrada vacía no se puede finalizar.
+- Los cambios de conteo y encontrados se validan contra el estado persistido de la ubicación y no se admiten tras el cierre local. La pantalla permite consulta en solo lectura. La asignación individual o masiva no debe reabrir involuntariamente una ubicación.
+- Reapertura explícita desde el panel administrativo con confirmación del procedimiento WMS; es una restricción de interfaz y almacenamiento local, no autorización ni auditoría remota definitiva.
+- Ediciones parciales de campos dentro de transacciones evitan sobrescribir observaciones o cantidades por usar una copia antigua de la interfaz. Web Locks serializa los envíos de pestañas del mismo origen en navegadores compatibles, sin resolver concurrencia de dispositivos diferentes.
+- Las ubicaciones descubiertas se crean como en conteo y su estado final se publica después de subir sus conteos. El cierre remoto aún no es una transacción de servidor.
+- Pendientes: aislamiento por identidad antes de habilitar sesión offline tras reinicio, control de versiones y conflictos entre dispositivos, migraciones y pruebas de servidor, auditoría de reaperturas, restauración de respaldo, pruebas integrales. No liberar zonas en WMS basándose exclusivamente en una marca local.

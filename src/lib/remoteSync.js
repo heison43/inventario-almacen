@@ -185,13 +185,20 @@ async function performPendingSync(user) {
     // Las ubicaciones normales ya se crean durante la importación de la campaña,
     // por eso se actualizan con UPDATE. Las ubicaciones encontradas físicamente
     // sí deben insertarse si no existían en Supabase.
-    const insertedManualLocations = await upsertInChunks('campaign_locations', manualLocationPayload, { onConflict: 'id' });
+    // Crear ubicaciones encontradas antes de los conteos, pero no publicar su cierre todavía.
+    // ignoreDuplicates conserva el estado de las ubicaciones ya creadas en un intento anterior.
+    for (const chunk of chunkRows(manualLocationPayload, 250)) {
+      const initial = chunk.map(row => ({ ...row, status: 'en_conteo', finished_at: null }));
+      const { error } = await supabase.from('campaign_locations').upsert(initial, { onConflict: 'id', ignoreDuplicates: true });
+      if (error) throw new Error('campaign_locations: ' + error.message);
+    }
     const syncedGroups = await upsertInChunks('group_counts', groupPayload, { onConflict: 'id' });
     const syncedFound = await upsertInChunks('found_items', foundPayload, { onConflict: 'id' });
     const deletedFound = await deleteInChunks('found_items', foundDeleteIds);
     // Publicar el estado de ubicaciones ordinarias después de sus conteos.
     const updatedRegularLocations = await updateInChunks('campaign_locations', regularLocationPayload);
-    const syncedLocations = insertedManualLocations + updatedRegularLocations;
+    const updatedManualLocations = await updateInChunks('campaign_locations', manualLocationPayload);
+    const syncedLocations = updatedManualLocations + updatedRegularLocations;
 
     await acknowledgeSyncedRows('locations', pendingLocations);
     await acknowledgeSyncedRows('group_counts', pendingGroups);
