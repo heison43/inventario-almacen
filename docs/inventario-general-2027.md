@@ -62,10 +62,10 @@ Se interpreta el formato de etiqueta WMS separado por comas: código, ubicación
 - Confirmar que la zona siga bloqueada en WMS antes de recuperar, y realizar pruebas en entorno de desarrollo. No sustituye auditoría ni autorización del lado del servidor.
 
 
-## Entrega: preparación operativa y fecha de corte
-- El modo inventario general, activado por defecto al importar, requiere confirmar ausencia de movimientos en transición y bloqueo WMS, una zona por campaña y fecha/hora real de descarga en hora Colombia (UTC-5). Se conserva `cut_date` de la campaña, separado de `created_at`.
-- El modo tradicional queda disponible para otros usos. Las confirmaciones son validaciones de formulario; no verifican el estado de WMS ni constituyen un historial persistente de bloqueo. No se ha aplicado ninguna migración.
-
+## Entrega: fecha de corte opcional (alcance corregido por el responsable operativo)
+- WMS impide bloquear una zona si tiene movimientos abiertos. El supervisor verifica y bloquea la zona exclusivamente en WMS, descarga la base y carga la campaña. Inventario Almacén recibe ese archivo; no consulta, controla ni verifica bloqueos, picking, traslados, consumos u otros movimientos en WMS.
+- Se eliminan casillas de confirmación, modo especial y condiciones de preparación WMS. No se planifica un historial paralelo de bloqueo/liberación. La fecha/hora de descarga en Colombia es opcional; si falta se usa la fecha de creación como referencia. Se conserva el filtro por zona existente.
+- La aplicación sigue validando la estructura del archivo, los conteos y su sincronización, sin certificar la liberación en WMS.
 
 ## Entrega: tablero consolidado
 - Nuevo menú administrativo Control de inventario. Agrupa campañas activas, permite filtrar por almacén y campaña, muestra avance por grupo y por ubicación, y enlaza conciliación.
