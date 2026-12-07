@@ -3,6 +3,7 @@ import { useEffect, useMemo, useState } from 'react';
 import { listAppUsers, listCampaigns, listLocations, reopenLocationLocally, updateLocation, updateLocationsBulk } from '../lib/db.js';
 import { autoDetectMapping, createCampaignFromRows, parseInventoryFile, REQUIRED_FIELDS } from '../lib/importInventory.js';
 import { deriveZoneFromLocation, formatNumber, statusLabel } from '../lib/utils.js';
+import { validateZonePreparation } from '../lib/zonePreparation.js';
 import { isSupabaseConfigured } from '../lib/supabaseClient.js';
 import { deleteCampaignEverywhere, pullFromSupabase, pushCampaignBundle, syncPendingChanges } from '../lib/remoteSync.js';
 
@@ -35,6 +36,10 @@ export default function AdminDashboard({ user, onOpenReconciliation }) {
   const [warehouse, setWarehouse] = useState('Higabra');
   const [zone, setZone] = useState('');
   const [filterByZone, setFilterByZone] = useState(true);
+  const [generalMode,setGeneralMode]=useState(true);
+  const [cutDate,setCutDate]=useState('');
+  const [blocked,setBlocked]=useState(false);
+  const [transitClear,setTransitClear]=useState(false);
   const [loading, setLoading] = useState(false);
   const [message, setMessage] = useState('');
   const [syncingRemote, setSyncingRemote] = useState(false);
@@ -104,6 +109,11 @@ export default function AdminDashboard({ user, onOpenReconciliation }) {
       setMessage('Ingresa la zona a contar antes de crear la campaña. Esto evita crear campañas vacías por error.');
       return;
     }
+    let cutDateISO=null;
+    if(generalMode){
+      try{cutDateISO=validateZonePreparation({cutDate,blocked,transitClear,zoneOnly:filterByZone});}
+      catch(error){setMessage(error.message);return;}
+    }
     setLoading(true);
     setMessage('Creando campaña y consolidando información...');
     try {
@@ -112,6 +122,7 @@ export default function AdminDashboard({ user, onOpenReconciliation }) {
         defaultWarehouse: warehouse,
         defaultZone: zone,
         filterByDefaultZone: filterByZone,
+        cutDate: cutDateISO,
         rows: fileInfo.rows,
         mapping,
         createdBy: user
@@ -123,6 +134,7 @@ export default function AdminDashboard({ user, onOpenReconciliation }) {
       }
       setMessage(`Campaña creada: ${formatNumber(result.locations.length)} ubicaciones y ${formatNumber(result.snapshotItems.length)} líneas consolidadas. Zona calculada desde la ubicación.${remoteMessage}`);
       setFileInfo(null);
+      setCutDate('');setBlocked(false);setTransitClear(false);
       await refresh();
     } catch (error) {
       setMessage(`Error importando campaña: ${error.message}`);
@@ -305,6 +317,20 @@ export default function AdminDashboard({ user, onOpenReconciliation }) {
           La zona se calcula automáticamente desde la ubicación. Ejemplo: <strong>2H01H0203</strong> pertenece a la zona <strong>2H01H02</strong>. El mapeo principal sigue la plantilla oficial: código, descripción, descripción en chino, UM, inventario total, ubicación, solicitante y almacén.
         </div>
 
+        <div className="found-form">
+          <h3>Preparación operativa de la zona</h3>
+          <label className="inline-check"><input type="checkbox" checked={generalMode} onChange={e=>setGeneralMode(e.target.checked)}/> Inventario general con bloqueo en WMS</label>
+          {generalMode && <>
+            <label>Fecha y hora de descarga del inventario (hora Colombia)
+              <input type="datetime-local" value={cutDate} onChange={e=>setCutDate(e.target.value)}/>
+            </label>
+            <label className="inline-check"><input type="checkbox" checked={transitClear} onChange={e=>setTransitClear(e.target.checked)}/> Verifiqué que no hay picking, entradas, salidas ni traslados en transición.</label>
+            <label className="inline-check"><input type="checkbox" checked={blocked} onChange={e=>setBlocked(e.target.checked)}/> Confirmo que la zona está bloqueada en WMS y la descarga corresponde a ese corte.</label>
+            <p>Estas son confirmaciones operativas del supervisor, no una consulta ni bloqueo automático de WMS. La fecha de corte se conserva en la campaña. Las confirmaciones todavía no tienen historial centralizado.</p>
+          </>}
+          {!generalMode && <p>Modo tradicional para campañas fuera del procedimiento de inventario general. La fecha de corte será la fecha de creación.</p>}
+        </div>
+
         <label className="upload-box">
           <FileSpreadsheet size={28} />
           <strong>Seleccionar archivo Excel/CSV</strong>
@@ -375,7 +401,7 @@ export default function AdminDashboard({ user, onOpenReconciliation }) {
               <div className="metrics-row">
                 <span><strong>{campaign.locations.length}</strong> ubicaciones</span>
                 <span><strong>{campaign.locations.filter((location) => location.assigned_to).length}</strong> asignadas</span>
-                <span><strong>{new Date(campaign.created_at).toLocaleDateString()}</strong> corte</span>
+                <span><strong>{new Date(campaign.cut_date || campaign.created_at).toLocaleString('es-CO',{timeZone:'America/Bogota'})}</strong> corte</span>
               </div>
 
               <details className="assignment-panel">

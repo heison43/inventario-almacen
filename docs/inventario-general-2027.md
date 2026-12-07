@@ -60,3 +60,8 @@ Se interpreta el formato de etiqueta WMS separado por comas: código, ubicación
 - Se recuperan únicamente conteos agrupados pendientes sin registro local existente, con snapshot coincidente, campaña activa y ubicación abierta. Se reconstruyen identificadores desde la base local, validan cantidades, y se registra la cuenta administradora como responsable de la recuperación. Conservar el respaldo original para evidencia.
 - Los recuperados permanecen pendientes sin revisión base remota: si ya existe un conteo distinto en Supabase, la protección de concurrencia impide sustituirlo. No se sincroniza automáticamente ni se modifican registros existentes. No restaura encontrados, cierres, campañas, eliminaciones o reconteos.
 - Confirmar que la zona siga bloqueada en WMS antes de recuperar, y realizar pruebas en entorno de desarrollo. No sustituye auditoría ni autorización del lado del servidor.
+
+
+## Entrega: preparación operativa y fecha de corte
+- El modo inventario general, activado por defecto al importar, requiere confirmar ausencia de movimientos en transición y bloqueo WMS, una zona por campaña y fecha/hora real de descarga en hora Colombia (UTC-5). Se conserva `cut_date` de la campaña, separado de `created_at`.
+- El modo tradicional queda disponible para otros usos. Las confirmaciones son validaciones de formulario; no verifican el estado de WMS ni constituyen un historial persistente de bloqueo. No se ha aplicado ninguna migración.

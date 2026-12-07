@@ -192,7 +192,8 @@ export async function createCampaignFromRows({
   rows,
   mapping,
   createdBy,
-  filterByDefaultZone = true
+  filterByDefaultZone = true,
+  cutDate = null
 }) {
   const campaignId = uid('camp');
   const now = new Date().toISOString();
@@ -205,7 +206,7 @@ export async function createCampaignFromRows({
     warehouse: defaultWarehouse,
     zone: campaignZone,
     status: 'activa',
-    cut_date: now,
+    cut_date: cutDate || now,
     created_by: createdBy?.email || createdBy?.name || 'local',
     created_at: now,
     updated_at: now
