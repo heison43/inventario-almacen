@@ -1,6 +1,6 @@
 import * as XLSX from 'xlsx';
 import { buildSnapshotKey, deriveZoneFromLocation, normalizeText, toNumber, uid } from './utils.js';
-import { saveCampaign, saveInitialCounts, saveLocations, saveSnapshotItems } from './db.js';
+import { saveCampaignBundleLocal } from './db.js';
 
 export const REQUIRED_FIELDS = [
   { key: 'material_code', label: 'Codigo de material', required: true, visible: true, help: 'Columna real de la plantilla: Codigo de material.' },
@@ -299,10 +299,6 @@ export async function createCampaignFromRows({
   const zones = Array.from(new Set(locations.map((location) => location.zone).filter(Boolean))).sort();
   campaign.zone = zones.length === 1 ? zones[0] : (campaignZone || 'varias');
 
-  await saveCampaign(campaign);
-  await saveLocations(locations);
-  await saveSnapshotItems(snapshotItems);
-  await saveInitialCounts(snapshotItems);
-
-  return { campaign, locations, snapshotItems, zones };
+  const bundle = await saveCampaignBundleLocal({ campaign, locations, snapshotItems });
+  return { ...bundle, zones };
 }

@@ -3,7 +3,6 @@ import {
   listPendingFoundItems,
   listPendingGroupCounts,
   listPendingLocations,
-  markRecordsSynced,
   acknowledgeSyncedRows,
   clearDeletedRecords,
   replaceAppUsers,
@@ -127,9 +126,9 @@ export async function pushCampaignBundle({ campaign, locations, snapshotItems })
     await upsertInChunks('campaign_locations', locations.map(stripLocalFields), { onConflict: 'id' });
     await upsertInChunks('inventory_snapshot', snapshotItems.map(stripLocalFields), { onConflict: 'id' });
 
-    await markRecordsSynced('campaigns', [campaign.id]);
-    await markRecordsSynced('locations', locations.map((row) => row.id));
-    await markRecordsSynced('snapshot', snapshotItems.map((row) => row.id));
+    await acknowledgeSyncedRows('campaigns', [campaign]);
+    await acknowledgeSyncedRows('locations', locations);
+    await acknowledgeSyncedRows('snapshot', snapshotItems);
 
     return {
       ok: true,
@@ -271,9 +270,9 @@ async function saveRemoteBundle({ profiles, authorizedUsers, campaigns, location
     await saveAuthorizedUsers(authorizedUsers.map((row) => ({ ...row, sync_status: 'synced' })));
   }
 
-  if (campaigns) await saveCampaigns(campaigns.map((row) => ({ ...row, sync_status: 'synced' })));
+  if (campaigns) await saveCampaigns(campaigns.map((row) => ({ ...row, sync_status: 'synced' })), { preservePending: true });
   if (locations) await saveLocations(locations.map((row) => ({ ...row, sync_status: 'synced' })), { preservePending: true });
-  if (snapshot) await saveSnapshotItems(snapshot.map((row) => ({ ...row, sync_status: 'synced' })));
+  if (snapshot) await saveSnapshotItems(snapshot.map((row) => ({ ...row, sync_status: 'synced' })), { preservePending: true });
   if (groupCounts) await saveGroupCounts(groupCounts.map((row) => ({ ...row, sync_status: 'synced' })), { preservePending: true });
 
   if (foundItems) {

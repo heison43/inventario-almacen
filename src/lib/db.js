@@ -259,8 +259,8 @@ export async function saveCampaign(campaign) {
   return record;
 }
 
-export async function saveCampaigns(campaigns) {
-  return putMany('campaigns', campaigns);
+export async function saveCampaigns(campaigns, options = {}) {
+  return putMany('campaigns', campaigns, options);
 }
 
 export async function listCampaigns() {
@@ -386,9 +386,9 @@ export async function listPendingLocations() {
   return db.getAllFromIndex('locations', 'sync_status', 'pending');
 }
 
-export async function saveSnapshotItems(items) {
+export async function saveSnapshotItems(items, options = {}) {
   const rows = items.map((item) => ({ ...item, sync_status: item.sync_status || 'pending' }));
-  return putMany('snapshot', rows);
+  return putMany('snapshot', rows, options);
 }
 
 
@@ -438,6 +438,41 @@ export async function listSnapshotByLocation(locationId) {
 export async function listSnapshotByCampaign(campaignId) {
   const db = await getDB();
   return db.getAllFromIndex('snapshot', 'campaign_id', campaignId);
+}
+
+// Una sola transacción: si se interrumpe la importación, no queda media campaña local.
+export async function saveCampaignBundleLocal({ campaign, locations, snapshotItems }) {
+  if (!campaign?.id || !locations?.length || !snapshotItems?.length) throw new Error('Campaña incompleta.');
+  const locationIds = new Set(locations.map(row => row.id));
+  if (locations.some(row => row.campaign_id !== campaign.id) ||
+      snapshotItems.some(row => row.campaign_id !== campaign.id || !locationIds.has(row.location_id))) {
+    throw new Error('La base contiene relaciones de campaña o ubicación inconsistentes.');
+  }
+  const db = await getDB();
+  const tx = db.transaction(['campaigns', 'locations', 'snapshot', 'counts'], 'readwrite');
+  const now = new Date().toISOString();
+  const campaignRow = { ...campaign, sync_status: 'pending', updated_at: campaign.updated_at || now };
+  const locationRows = locations.map(row => ({ ...row, sync_status: 'pending', updated_at: row.updated_at || now }));
+  const snapshots = snapshotItems.map(row => ({ ...row, sync_status: 'pending' }));
+  try {
+    await tx.objectStore('campaigns').add(campaignRow);
+    for (const row of locationRows) await tx.objectStore('locations').add(row);
+    for (const row of snapshots) {
+      await tx.objectStore('snapshot').add(row);
+      await tx.objectStore('counts').add({
+        id: row.id, campaign_id: row.campaign_id, location_id: row.location_id,
+        warehouse: row.warehouse, zone: row.zone, location: row.location,
+        material_code: row.material_code, batch: row.batch, physical_qty: null,
+        status: 'pendiente', sync_status: 'local', counted_by: null, counted_at: null, updated_at: now
+      });
+    }
+    await tx.done;
+  } catch (error) {
+    try { tx.abort(); } catch {}
+    try { await tx.done; } catch {}
+    throw error;
+  }
+  return { campaign: campaignRow, locations: locationRows, snapshotItems: snapshots };
 }
 
 export async function saveInitialCounts(snapshotItems) {
