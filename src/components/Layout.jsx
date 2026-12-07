@@ -1,9 +1,16 @@
 import { BarChart3, Database, ClipboardCheck, ClipboardList, LogOut, Menu, PackageSearch, RefreshCw, Search, ShieldCheck, UploadCloud, Users } from 'lucide-react';
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 
 export default function Layout({ user, view, setView, onLogout, onSync, syncMessage, onlineMode, children }) {
   const [open, setOpen] = useState(false);
   const [syncing, setSyncing] = useState(false);
+  const [networkAvailable, setNetworkAvailable] = useState(() => navigator.onLine);
+  useEffect(() => {
+    const refresh = () => setNetworkAvailable(navigator.onLine);
+    window.addEventListener('online', refresh);
+    window.addEventListener('offline', refresh);
+    return () => { window.removeEventListener('online', refresh); window.removeEventListener('offline', refresh); };
+  }, []);
 
   const nav = user.role === 'admin'
     ? [
@@ -88,11 +95,11 @@ export default function Layout({ user, view, setView, onLogout, onSync, syncMess
             {view === 'reference-inventory' ? <p>Consulta temporal por código, lote, almacén y ubicación.</p> : view === 'picking' ? <p>Preparación de solicitudes múltiples.</p> : <p>Conteo por zona, ubicación, código y lote.</p>}
           </div>
           <div className="topbar-actions">
-            <button className="secondary-button" onClick={handleSync} disabled={syncing || !onlineMode} title={onlineMode ? 'Sincronizar con Supabase' : 'Configura Supabase para sincronizar'}>
+            <button className="secondary-button" onClick={handleSync} disabled={syncing || !onlineMode || !networkAvailable} title={onlineMode ? 'Sincronizar con Supabase' : 'Configura Supabase para sincronizar'}>
               <RefreshCw size={16} /> {syncing ? 'Sincronizando...' : 'Sincronizar'}
             </button>
-            <span className={`connection-pill ${onlineMode ? 'online' : ''}`}>
-              {onlineMode ? 'Sistema conectado / modo offline disponible' : 'Modo local / offline listo'}
+            <span className={`connection-pill ${onlineMode && networkAvailable ? 'online' : ''}`}>
+              {onlineMode ? (networkAvailable ? 'Red disponible · sincronización manual' : 'Sin conexión · trabajo local') : 'Modo local / offline listo'}
             </span>
           </div>
         </header>

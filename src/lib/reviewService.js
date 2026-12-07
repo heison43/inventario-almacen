@@ -13,7 +13,7 @@ import {
   listReviewRecountLines,
   listReviewRecountLinesByItem,
   listReviewWmsStock,
-  markRecordsSynced,
+  acknowledgeSyncedRows,
   replaceReviewWmsStock,
   replaceReviewRecountLines,
   replaceRemoteReviewRecountLines,
@@ -496,14 +496,14 @@ export async function syncReviewPendingChanges(user = null) {
       if (deleteError) throw new Error(`review_recount_lines: ${deleteError.message}`);
       const currentLines = await listReviewRecountLinesByItem(itemId);
       totals.recount_lines += await upsertChunks('review_recount_lines', currentLines);
-      await markRecordsSynced('review_recount_lines', currentLines.map((row) => row.id));
+      await acknowledgeSyncedRows('review_recount_lines', currentLines);
     }
 
     await Promise.all([
-      markRecordsSynced('review_batches', allBatches.map((row) => row.id)),
-      markRecordsSynced('review_items', allItems.map((row) => row.id)),
-      markRecordsSynced('review_wms_stock', allWms.map((row) => row.id)),
-      markRecordsSynced('review_recounts', recounts.map((row) => row.id))
+      acknowledgeSyncedRows('review_batches', allBatches),
+      acknowledgeSyncedRows('review_items', allItems),
+      acknowledgeSyncedRows('review_wms_stock', allWms),
+      acknowledgeSyncedRows('review_recounts', recounts)
     ]);
     return {
       ok: true,

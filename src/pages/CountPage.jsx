@@ -15,7 +15,8 @@ import {
 import { exportLocalBackup } from '../lib/reconciliation.js';
 import { isSupabaseConfigured } from '../lib/supabaseClient.js';
 import { pullLocationFromSupabase } from '../lib/remoteSync.js';
-import { formatNumber, getStatusFromDifference, statusLabel, toNumber } from '../lib/utils.js';
+import { formatNumber, getStatusFromDifference, statusLabel } from '../lib/utils.js';
+import { parsePhysicalQuantity } from '../lib/countIntegrity.js';
 
 const MATERIAL_CONDITIONS = [
   { value: 'buen_estado', label: 'Buen estado' },
@@ -149,16 +150,21 @@ export default function CountPage({ user, campaignId, locationId, onBack }) {
     setCampaign(campaignRow);
     setLocation(locationRow);
 
-    if (isSupabaseConfigured) {
-      const pulled = await pullLocationFromSupabase(locationId);
-      if (!pulled.ok) setMessage(`Aviso Supabase: ${pulled.message}. Se muestran datos locales disponibles.`);
-    }
-
-    const [snapshots, counts, found] = await Promise.all([
+    // Abrir desde IndexedDB. Consultar red solo si falta la base.
+    let [snapshots, counts, found] = await Promise.all([
       listSnapshotByLocation(locationId),
       listGroupCountsByLocation(locationId),
       listFoundItemsByLocation(locationId)
     ]);
+
+    const discovered = locationRow?.created_from_physical || String(locationId).startsWith('loc_found_');
+    if (!snapshots.length && !discovered && isSupabaseConfigured && navigator.onLine) {
+      const pulled = await pullLocationFromSupabase(locationId);
+      if (!pulled.ok) setMessage(`Aviso Supabase: ${pulled.message}. Se muestran datos locales disponibles.`);
+      else [snapshots, counts, found] = await Promise.all([
+        listSnapshotByLocation(locationId), listGroupCountsByLocation(locationId), listFoundItemsByLocation(locationId)
+      ]);
+    }
 
     // Filtro defensivo: aunque el navegador tenga datos locales viejos o mezclados,
     // la pantalla solo muestra registros de esta campaña y esta ubicación.
@@ -213,9 +219,10 @@ export default function CountPage({ user, campaignId, locationId, onBack }) {
 
   async function saveGroupChange(item, changes) {
     if (item.is_found) return;
-    const physicalQty = changes.physical_qty !== undefined
-      ? (changes.physical_qty === '' ? null : Number(changes.physical_qty))
-      : item.count?.physical_qty;
+    let physicalQty;
+    try { physicalQty = changes.physical_qty !== undefined ? parsePhysicalQuantity(changes.physical_qty) : item.count?.physical_qty; }
+    catch (error) { setMessage(error.message); return; }
+    if (changes.condition_qty !== undefined && (!Number.isFinite(changes.condition_qty) || changes.condition_qty < 0)) { setMessage('Cantidad afectada inválida.'); return; }
     const status = getStatusFromDifference(physicalQty, item.system_qty);
     const updated = await updateGroupCount(item, {
       physical_qty: physicalQty,
@@ -242,6 +249,13 @@ export default function CountPage({ user, campaignId, locationId, onBack }) {
       return;
     }
 
+    let physical, affected;
+    try {
+      physical = parsePhysicalQuantity(foundForm.physical_qty);
+      affected = parsePhysicalQuantity(foundForm.condition_qty) ?? 0;
+      if (affected > physical) throw new Error('La cantidad afectada no puede superar la cantidad física.');
+    } catch (error) { setMessage(error.message); return; }
+
     await saveFoundItem({
       campaign_id: campaignId,
       location_id: locationId,
@@ -253,9 +267,9 @@ export default function CountPage({ user, campaignId, locationId, onBack }) {
       material_name_cn: foundForm.material_name_cn.trim(),
       unit: foundForm.unit.trim(),
       batch: foundForm.batch.trim() || 'S/L',
-      physical_qty: toNumber(foundForm.physical_qty),
+      physical_qty: physical,
       material_condition: foundForm.material_condition,
-      condition_qty: foundForm.condition_qty === '' ? 0 : toNumber(foundForm.condition_qty),
+      condition_qty: affected,
       comment: foundForm.comment.trim(),
       registered_by: user.email
     });
@@ -270,15 +284,17 @@ export default function CountPage({ user, campaignId, locationId, onBack }) {
   async function updateFoundItem(item, changes) {
     if (!item.is_found || !item.found_record) return;
     const current = item.found_record;
+    let physical, affected;
+    try {
+      physical = changes.physical_qty !== undefined ? (parsePhysicalQuantity(changes.physical_qty) ?? 0) : Number(current.physical_qty || 0);
+      affected = changes.condition_qty !== undefined ? (parsePhysicalQuantity(changes.condition_qty) ?? 0) : Number(current.condition_qty || 0);
+    } catch (error) { setMessage(error.message); return; }
     const updated = await saveFoundItem({
       ...current,
       ...changes,
-      physical_qty: changes.physical_qty !== undefined
-        ? (changes.physical_qty === '' ? 0 : toNumber(changes.physical_qty))
-        : Number(current.physical_qty || 0),
-      condition_qty: changes.condition_qty !== undefined
-        ? (changes.condition_qty === '' ? 0 : toNumber(changes.condition_qty))
-        : Number(current.condition_qty || 0),
+      sync_status: 'pending',
+      physical_qty: physical,
+      condition_qty: affected,
       comment: changes.comment !== undefined ? String(changes.comment || '') : (current.comment || '')
     });
 
@@ -295,14 +311,20 @@ export default function CountPage({ user, campaignId, locationId, onBack }) {
   }
 
   async function finishLocation() {
+    if (!snapshotRows.length && !location?.created_from_physical && !String(locationId).startsWith('loc_found_')) {
+      setMessage('No se puede finalizar: falta descargar la base de esta ubicación.'); return;
+    }
+    if (groupedRows.some((item) => item.count?.physical_qty != null && (Number(item.count.condition_qty || 0) > Number(item.count.physical_qty) || Number(item.count.condition_qty || 0) < 0 || Number(item.count.physical_qty) < 0))) {
+      setMessage('Revisa cantidades físicas y afectadas antes de finalizar.'); return;
+    }
     const pending = stats.pendiente;
     if (pending > 0) {
       setMessage(`No se puede finalizar la ubicación. Aún quedan ${pending} códigos pendientes por contar.`);
       return;
     }
-    await updateLocation(locationId, { status: 'finalizada', finished_at: new Date().toISOString() });
-    setMessage('Ubicación marcada como finalizada.');
-    await load();
+    const updated = await updateLocation(locationId, { status: 'finalizada', finished_at: new Date().toISOString() });
+    if (updated) setLocation(updated);
+    setMessage('Ubicación finalizada localmente. Confirma la sincronización antes de liberar la zona en WMS.');
   }
 
   function backup() {
