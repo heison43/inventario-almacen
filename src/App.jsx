@@ -1,4 +1,4 @@
-import { lazy, Suspense, useEffect, useState } from 'react';
+import { lazy, Suspense, useEffect, useRef, useState } from 'react';
 import Layout from './components/Layout.jsx';
 import AdminDashboard from './pages/AdminDashboard.jsx';
 import CountPage from './pages/CountPage.jsx';
@@ -10,6 +10,8 @@ import ReferenceInventoryPage from './pages/ReferenceInventoryPage.jsx';
 import DifferenceReviewPage from './pages/DifferenceReviewPage.jsx';
 import UsersPage from './pages/UsersPage.jsx';
 import { getCurrentProfile, signOut } from './lib/authService.js';
+import { getPendingInventorySummary } from './lib/db.js';
+import SyncCenterPage from './pages/SyncCenterPage.jsx';
 import { isSupabaseConfigured } from './lib/supabaseClient.js';
 import { pullFromSupabase, syncPendingChanges } from './lib/remoteSync.js';
 
@@ -23,6 +25,9 @@ export default function App() {
   const [selectedCampaignId, setSelectedCampaignId] = useState('');
   const [booting, setBooting] = useState(true);
   const [syncMessage, setSyncMessage] = useState('');
+  const [syncBusy, setSyncBusy] = useState(false);
+  const [lastSync, setLastSync] = useState(null);
+  const syncLock = useRef(false);
 
   // La validación de la sesión es lo único que bloquea la pantalla inicial.
   // La descarga de campañas puede tardar mucho; se ejecuta después de abrir.
@@ -87,18 +92,50 @@ export default function App() {
   }
 
   async function handleLogout() {
-    if (isSupabaseConfigured) await signOut();
+    if (syncLock.current) { setSyncMessage('Espera a que termine la sincronización antes de salir.'); return; }
+    try {
+      const pending = await getPendingInventorySummary();
+      if (isSupabaseConfigured && pending.total > 0) {
+        setSyncMessage(`No se cerró la sesión: hay ${pending.total} registros pendientes en este dispositivo. Revisa el Centro de sincronización.`);
+        setView('sync-center');
+        setCountTarget(null);
+        return;
+      }
+      if (isSupabaseConfigured && !navigator.onLine) { setSyncMessage('Conecta el dispositivo para cerrar sesión de forma segura.'); return; }
+      if (isSupabaseConfigured) await signOut();
+    } catch (error) { setSyncMessage('No se pudo cerrar sesión: ' + error.message); return; }
     localStorage.removeItem(USER_KEY);
     setUser(null);
     setCountTarget(null);
+    setLastSync(null);
   }
 
   async function handleSync() {
+    if (!user || syncLock.current || !isSupabaseConfigured) return;
+    if (!navigator.onLine) { setSyncMessage('Sin red. Los cambios permanecen en el dispositivo.'); return; }
+    syncLock.current = true;
+    setSyncBusy(true);
     setSyncMessage('Sincronizando...');
-    const pushed = await syncPendingChanges(user);
-    const pulled = pushed.ok ? await pullFromSupabase(user) : null;
-    setSyncMessage(pushed.ok ? `${pushed.message} ${pulled?.message || ''}` : pushed.message);
-    window.dispatchEvent(new CustomEvent('inventario-sync-completed', { detail: { ok: pushed.ok && pulled?.ok !== false } }));
+    try {
+      // Revalidar la cuenta antes de enviar; no confiar en un perfil local antiguo.
+      const profile = await getCurrentProfile();
+      if (!profile || profile.id !== user.id || profile.role !== user.role) {
+        throw new Error('La sesión ya no es válida para este usuario. No se enviaron registros.');
+      }
+      const pushed = await syncPendingChanges(profile);
+      const pulled = pushed.ok ? await pullFromSupabase(profile) : null;
+      const pending = await getPendingInventorySummary();
+      const ok = pushed.ok && pulled?.ok !== false && pending.total === 0;
+      setSyncMessage([pushed.message, pulled?.message, 'Pendientes locales: ' + pending.total].filter(Boolean).join(' '));
+      if (ok) setLastSync(new Date().toISOString());
+      window.dispatchEvent(new CustomEvent('inventario-sync-completed', { detail: { ok } }));
+    } catch (error) {
+      setSyncMessage('No se completó la sincronización: ' + error.message);
+      window.dispatchEvent(new CustomEvent('inventario-sync-completed', { detail: { ok: false } }));
+    } finally {
+      syncLock.current = false;
+      setSyncBusy(false);
+    }
   }
 
   function openCount(campaignId, locationId) {
@@ -121,9 +158,11 @@ export default function App() {
       setView={(next) => { setView(next); setCountTarget(null); }}
       onLogout={handleLogout}
       onSync={handleSync}
+      syncBusy={syncBusy}
       syncMessage={syncMessage}
       onlineMode={isSupabaseConfigured}
     >
+      {view === 'sync-center' && <SyncCenterPage onSync={handleSync} syncBusy={syncBusy} lastSync={lastSync} onlineMode={isSupabaseConfigured} />}
       {view === 'admin' && <AdminDashboard user={user} onOpenReconciliation={openReconciliation} />}
       {view === 'counter' && <CounterDashboard user={user} onOpenCount={openCount} />}
       {view === 'count' && countTarget && (

@@ -1,7 +1,7 @@
 import { BarChart3, Database, ClipboardCheck, ClipboardList, LogOut, Menu, PackageSearch, RefreshCw, Search, ShieldCheck, UploadCloud, Users } from 'lucide-react';
 import { useEffect, useState } from 'react';
 
-export default function Layout({ user, view, setView, onLogout, onSync, syncMessage, onlineMode, children }) {
+export default function Layout({ user, view, setView, onLogout, onSync, syncBusy, syncMessage, onlineMode, children }) {
   const [open, setOpen] = useState(false);
   const [syncing, setSyncing] = useState(false);
   const [networkAvailable, setNetworkAvailable] = useState(() => navigator.onLine);
@@ -21,6 +21,7 @@ export default function Layout({ user, view, setView, onLogout, onSync, syncMess
         { id: 'picking', label: 'Picking de ventana', icon: PackageSearch },
         { id: 'difference-review', label: 'Revisión diferencias', icon: ClipboardCheck },
         { id: 'counter', label: 'Conteo', icon: ClipboardList },
+        { id: 'sync-center', label: 'Centro de sincronización', icon: RefreshCw },
         { id: 'users', label: 'Usuarios', icon: Users }
       ]
     : [
@@ -28,7 +29,8 @@ export default function Layout({ user, view, setView, onLogout, onSync, syncMess
         { id: 'quick-lookup', label: 'Consulta rápida', icon: Search },
         { id: 'reference-inventory', label: 'Consulta SAP / WMS', icon: Database },
         { id: 'picking', label: 'Picking de ventana', icon: PackageSearch },
-        { id: 'difference-review', label: 'Revisión diferencias', icon: ClipboardCheck }
+        { id: 'difference-review', label: 'Revisión diferencias', icon: ClipboardCheck },
+        { id: 'sync-center', label: 'Centro de sincronización', icon: RefreshCw }
       ];
 
   async function handleSync() {
@@ -95,8 +97,8 @@ export default function Layout({ user, view, setView, onLogout, onSync, syncMess
             {view === 'reference-inventory' ? <p>Consulta temporal por código, lote, almacén y ubicación.</p> : view === 'picking' ? <p>Preparación de solicitudes múltiples.</p> : <p>Conteo por zona, ubicación, código y lote.</p>}
           </div>
           <div className="topbar-actions">
-            <button className="secondary-button" onClick={handleSync} disabled={syncing || !onlineMode || !networkAvailable} title={onlineMode ? 'Sincronizar con Supabase' : 'Configura Supabase para sincronizar'}>
-              <RefreshCw size={16} /> {syncing ? 'Sincronizando...' : 'Sincronizar'}
+            <button className="secondary-button" onClick={handleSync} disabled={syncing || syncBusy || !onlineMode || !networkAvailable} title={onlineMode ? 'Sincronizar con Supabase' : 'Configura Supabase para sincronizar'}>
+              <RefreshCw size={16} /> {syncing || syncBusy ? 'Sincronizando...' : 'Sincronizar'}
             </button>
             <span className={`connection-pill ${onlineMode && networkAvailable ? 'online' : ''}`}>
               {onlineMode ? (networkAvailable ? 'Red disponible · sincronización manual' : 'Sin conexión · trabajo local') : 'Modo local / offline listo'}
@@ -119,6 +121,7 @@ function titleByView(view) {
     'reference-inventory': 'Consulta SAP / WMS',
     picking: 'Picking de ventana',
     'difference-review': 'Revisión de diferencias',
+    'sync-center': 'Centro de sincronización',
     users: 'Usuarios'
   };
   return titles[view] || 'Inventario Almacén';
