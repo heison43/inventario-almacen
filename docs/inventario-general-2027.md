@@ -71,3 +71,7 @@ Se interpreta el formato de etiqueta WMS separado por comas: código, ubicación
 - Nuevo menú administrativo Control de inventario. Agrupa campañas activas, permite filtrar por almacén y campaña, muestra avance por grupo y por ubicación, y enlaza conciliación.
 - Distingue códigos esperados agrupados por ubicación, material y UM (no líneas de lote), contados, confirmados en la copia local, encontrados, ubicaciones finalizadas y faltas de base. Los ceros explícitos cuentan como conteo. Las asignaciones abiertas orientan la reasignación manual de equipos; no certifican su disponibilidad física.
 - Los indicadores se calculan desde IndexedDB; no certifican el estado global de los dispositivos ni autorizan desbloquear WMS. Las candidatas a revisión requieren finalización, base disponible, confirmaciones locales y ausencia de pendientes locales. La lista de personal y composición dinámica de equipos todavía está pendiente.
+
+
+## Entrega: sugerencias de catálogo para materiales encontrados
+- Desde el formulario de encontrados, incluidos los preparados por QR, se puede buscar el código exacto en campañas descargadas y archivos locales SAP/WMS del perfil actual. Se muestran alternativas distintas de descripción, chino y UM con su fuente; solo se completan campos vacíos tras selección explícita. No se copian cantidades, lotes ni ubicaciones. Sin coincidencias se conserva el ingreso manual. No implica acceso directo a WMS.

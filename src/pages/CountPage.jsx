@@ -4,6 +4,7 @@ import QuickCountCard from '../components/QuickCountCard.jsx';
 import { nextQuickCountId } from '../lib/quickCount.js';
 import MaterialQrScanner from '../components/MaterialQrScanner.jsx';
 import { matchMaterialQr } from '../lib/materialQr.js';
+import { lookupMaterialSuggestions } from '../lib/materialSuggestions.js';
 import {
   buildGroupCountId,
   getCampaign,
@@ -154,6 +155,9 @@ export default function CountPage({ user, campaignId, locationId, onBack, naviga
   const [countFilter, setCountFilter] = useState('todos');
   const [message, setMessage] = useState('');
   const [showFoundForm, setShowFoundForm] = useState(false);
+  const [catalogResult,setCatalogResult]=useState(null);
+  const [catalogBusy,setCatalogBusy]=useState(false);
+  const catalogRequest=useRef(0);
   const [expanded, setExpanded] = useState({});
   const [selectedRowId, setSelectedRowId] = useState('');
   const [foundForm, setFoundForm] = useState({
@@ -311,6 +315,30 @@ export default function CountPage({ user, campaignId, locationId, onBack, naviga
         ? current.map(row => row.id === updated.id ? updated : row) : [...current, updated]);
       return true;
     } catch (error) { setMessage('No se guardó el conteo: ' + error.message); return false; }
+  }
+
+  useEffect(()=>{catalogRequest.current++;setCatalogResult(null);setCatalogBusy(false);},[foundForm.material_code,showFoundForm,campaignId,locationId]);
+
+  async function suggestFoundMaterial(){
+    const code=foundForm.material_code.trim();
+    if(!code||closed||catalogBusy)return;
+    const request=++catalogRequest.current;
+    setCatalogBusy(true);setCatalogResult(null);
+    try{
+      const result=await lookupMaterialSuggestions(code,user);
+      if(request===catalogRequest.current)setCatalogResult({...result,code});
+    }catch(error){
+      if(request===catalogRequest.current)setCatalogResult({code,suggestions:[],partial:true});
+    }finally{if(request===catalogRequest.current)setCatalogBusy(false);}
+  }
+
+  function applyMaterialSuggestion(suggestion){
+    if(!catalogResult||catalogResult.code!==foundForm.material_code.trim())return;
+    setFoundForm(current=>({...current,
+      material_name:current.material_name||suggestion.name,
+      material_name_cn:current.material_name_cn||suggestion.chinese,
+      unit:current.unit||suggestion.unit
+    }));
   }
 
   async function addFoundItem(event) {
@@ -523,6 +551,20 @@ export default function CountPage({ user, campaignId, locationId, onBack, naviga
               Comentario
               <input value={foundForm.comment} onChange={(e) => setFoundForm((current) => ({ ...current, comment: e.target.value }))} placeholder="Opcional" />
             </label>
+          </div>
+          <div className="found-form">
+            <button type="button" className="secondary-button" disabled={catalogBusy||!foundForm.material_code.trim()} onClick={suggestFoundMaterial}>{catalogBusy?'Buscando en archivos locales…':'Buscar descripción y UM en catálogo local'}</button>
+            {catalogResult?.code===foundForm.material_code.trim()&&<>
+              {catalogResult.partial&&<p>Alguna fuente local no pudo consultarse.</p>}
+              {!catalogResult.suggestions.length?<p>No hay coincidencias exactas en los archivos disponibles. Puedes completar los datos manualmente.</p>:<>
+                <p>Selecciona la referencia adecuada. Se completan solamente los campos vacíos; verifica descripción y unidad.</p>
+                {catalogResult.suggestions.map((item,i)=><div key={i} className="info-box">
+                  <strong>{item.name||'Sin descripción'}</strong><p>{item.chinese} · UM: {item.unit||'Sin UM'} · {item.source}</p>
+                  <button type="button" className="secondary-button" onClick={()=>applyMaterialSuggestion(item)}>Usar referencia</button>
+                </div>)}
+              </>}
+              <small>Los archivos pueden estar desactualizados. No se copia existencia, lote ni ubicación.</small>
+            </>}
           </div>
           <button className="primary-button" type="submit"><Plus size={16} /> Guardar código nuevo</button>
         </form>
