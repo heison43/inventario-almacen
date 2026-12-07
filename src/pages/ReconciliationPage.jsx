@@ -3,6 +3,7 @@ import { useDeferredValue, useEffect, useMemo, useState } from 'react';
 import { listCampaigns, listLocations } from '../lib/db.js';
 import { buildReconciliation, exportReconciliationXlsx } from '../lib/reconciliation.js';
 import { findLocationDifferences } from '../lib/locationDifferences.js';
+import { summarizeInventory } from '../lib/inventoryMetrics.js';
 import { formatNumber, statusLabel } from '../lib/utils.js';
 import { isSupabaseConfigured } from '../lib/supabaseClient.js';
 import { pullFromSupabase } from '../lib/remoteSync.js';
@@ -177,6 +178,9 @@ export default function ReconciliationPage({ selectedCampaignId }) {
     });
   }, [rows, statusFilter, locationFilter, deferredQuery]);
 
+  const [metricsOpen,setMetricsOpen]=useState(false);
+  const metrics=useMemo(()=>metricsOpen?summarizeInventory(rows):null,[rows,metricsOpen]);
+  const pct=value=>value===null?'Sin conteos':new Intl.NumberFormat('es-CO',{maximumFractionDigits:1}).format(value)+' %';
   const locationDifferences=useMemo(()=>analysisOpen?findLocationDifferences(rows):[],[rows,analysisOpen]);
   const analysisPageCount=Math.max(1,Math.ceil(locationDifferences.length/25));
   const safeAnalysisPage=Math.min(analysisPage,analysisPageCount);
@@ -272,6 +276,33 @@ export default function ReconciliationPage({ selectedCampaignId }) {
         <Stat label="Pendientes" value={summary.pendiente || 0} />
         <Stat label="Nuevos" value={summary.encontrado || 0} />
       </div>
+
+      <details className="assignment-panel" open={metricsOpen} onToggle={e=>setMetricsOpen(e.currentTarget.open)}>
+        <summary>Indicadores de exactitud y novedades</summary>
+        <p>Resultados de todas las campañas seleccionadas, sin aplicar los filtros de la tabla. Cada registro esperado corresponde a código + UM + ubicación + campaña. Se usan las cantidades originales, sin compensar faltantes con sobrantes.</p>
+        {metricsOpen&&metrics&&<>
+          <div className="stats-grid">
+            <div className="stat-card"><span>Exactitud de registros contados</span><strong>{pct(metrics.total.accuracy)}</strong></div>
+            <div className="stat-card"><span>Cobertura de conteo</span><strong>{pct(metrics.total.coverage)}</strong></div>
+            <Stat label="Conteos confirmados en copia local" value={metrics.total.confirmed}/>
+            <Stat label="Registros faltantes" value={metrics.total.shortages}/>
+            <Stat label="Registros sobrantes" value={metrics.total.surpluses}/>
+            <Stat label="Encontrados fuera de base" value={metrics.total.found}/>
+            <Stat label="Registros con novedad física" value={metrics.total.physicalIssues}/>
+            <Stat label="Registros con observaciones" value={metrics.total.observations}/>
+          </div>
+          <p>Exactitud: {metrics.total.exact} coincidencias exactas de {metrics.total.counted} registros esperados contados válidos. Cobertura: {metrics.total.counted} de {metrics.total.expected}. Encontrados y pendientes no entran en exactitud.</p>
+          {metrics.total.invalid>0&&<p role="alert">Registros con cantidades inválidas: {metrics.total.invalid}. Requieren revisión y no se incluyen en exactitud.</p>}
+          {metrics.total.confirmed<metrics.total.counted&&<p>Hay conteos sin confirmación local. Los indicadores son preliminares.</p>}
+          <h3>Resultados por almacén</h3>
+          <div className="table-wrap"><table><thead><tr><th>Almacén</th><th>Contados / base</th><th>Exactitud</th><th>Faltantes</th><th>Sobrantes</th><th>Encontrados</th><th>Novedad física</th></tr></thead><tbody>
+            {metrics.warehouses.map(item=><tr key={item.warehouse}><td>{item.warehouse}</td><td>{item.counted}/{item.expected}</td><td>{pct(item.accuracy)}</td><td>{item.shortages}</td><td>{item.surpluses}</td><td>{item.found}</td><td>{item.physicalIssues}</td></tr>)}
+          </tbody></table></div>
+          <h3>Novedades físicas por tipo</h3>
+          {metrics.conditions.length?<div className="table-wrap"><table><thead><tr><th>Estado</th><th>Registros</th></tr></thead><tbody>{metrics.conditions.map(item=><tr key={item.condition}><td>{item.condition==='sin_clasificar'?'Cantidad afectada sin clasificar':conditionLabel(item.condition)}</td><td>{item.count}</td></tr>)}</tbody></table></div>:<p>No se observan novedades físicas en los registros contados válidos.</p>}
+          <p>Se cuentan registros, no se suman cantidades de distintas UM ni valores de inventarios de fechas diferentes. La cobertura depende de la base disponible en este navegador; no es una certificación de todo el inventario.</p>
+        </>}
+      </details>
 
       <details className="assignment-panel" open={analysisOpen} onToggle={e=>setAnalysisOpen(e.currentTarget.open)}>
         <summary>Analizar posibles diferencias de ubicación</summary>
