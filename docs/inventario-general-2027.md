@@ -47,3 +47,9 @@ Se interpreta el formato de etiqueta WMS separado por comas: código, ubicación
 - Los conflictos agrupados se guardan localmente y se muestran en el centro de sincronización con comparación de cantidades, estado, observaciones y fecha. No hay resolución forzada ni cierre remoto automático.
 - El centro de sincronización acepta un respaldo JSON de emergencia para inspección local de su estructura, totales pendientes y comparación con conteos existentes en el navegador. Detecta duplicados de IDs y distingue ausentes, equivalentes y distintos. No restaura datos, no verifica autenticidad del archivo ni consulta Supabase. Límite inicial 80 MB.
 - La restauración controlada y la sesión persistente offline requieren todavía validación de identidad, pruebas integrales y procedimiento de supervisor.
+
+
+## Entrega: modalidad de conteo rápido
+- Vista opcional por material con cantidad física, estado, afectación, observación, detalle de lotes, navegación y guardado explícito en IndexedDB. Se conserva la tabla tradicional.
+- El QR, búsqueda y filtros se integran con la nueva vista. Guardar y siguiente prioriza códigos pendientes; cero es explícito. No se registra nada por escanear. El modo rápido impide finalizar con borrador sin guardar y advierte al navegar o cerrar la pestaña.
+- Probar en Android/iOS y sin conexión, incluyendo cambios de filtro, cierre, validación de decimales, materiales encontrados y guardado fallido. No se ha ejecutado la compilación completa.

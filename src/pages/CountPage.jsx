@@ -1,5 +1,7 @@
 import { ArrowLeft, CheckCircle2, ChevronDown, ChevronRight, Download, Plus, Search, Trash2, X } from 'lucide-react';
-import { Fragment, useEffect, useMemo, useState } from 'react';
+import { Fragment, useEffect, useMemo, useRef, useState } from 'react';
+import QuickCountCard from '../components/QuickCountCard.jsx';
+import { nextQuickCountId } from '../lib/quickCount.js';
 import MaterialQrScanner from '../components/MaterialQrScanner.jsx';
 import { matchMaterialQr } from '../lib/materialQr.js';
 import {
@@ -121,6 +123,26 @@ export default function CountPage({ user, campaignId, locationId, onBack }) {
   const [groupCounts, setGroupCounts] = useState([]);
   const [foundItems, setFoundItems] = useState([]);
   const [query, setQuery] = useState('');
+  const [countMode, setCountMode] = useState('table');
+  const [quickDirty, setQuickDirty] = useState(false);
+  const [quickBusy, setQuickBusy] = useState(false);
+  const [quickReset, setQuickReset] = useState(0);
+  const dirtyRef = useRef(false);
+  const busyRef = useRef(false);
+  function markQuickDirty(value) { dirtyRef.current=value;setQuickDirty(value); }
+  function markQuickBusy(value) { busyRef.current=value;setQuickBusy(value); }
+  function allowQuickNavigation() {
+    if (busyRef.current) return false;
+    if (dirtyRef.current && !window.confirm('Hay cambios sin guardar en la tarjeta. ¿Descartarlos y continuar?')) return false;
+    if (dirtyRef.current) setQuickReset(value=>value+1);
+    markQuickDirty(false);
+    return true;
+  }
+  useEffect(()=>{
+    const warn = event => { if (dirtyRef.current || busyRef.current) { event.preventDefault();event.returnValue=''; } };
+    window.addEventListener('beforeunload',warn);
+    return ()=>window.removeEventListener('beforeunload',warn);
+  },[]);
   const [scannerOpen, setScannerOpen] = useState(false);
   const [scannedLabel, setScannedLabel] = useState(null);
   const [countFilter, setCountFilter] = useState('todos');
@@ -220,6 +242,22 @@ export default function CountPage({ user, campaignId, locationId, onBack }) {
     });
   }, [groupedRows, query, scannedLabel, countFilter]);
 
+  const quickIndex = Math.max(0, filtered.findIndex(row=>row.id===selectedRowId));
+  const quickItem = filtered[quickIndex];
+  function selectQuick(id) { if (allowQuickNavigation()) setSelectedRowId(id); }
+  async function saveQuick(item,patch) {
+    const ok = item.is_found ? await updateFoundItem(item,patch) : await saveGroupChange(item,patch);
+    if(ok) setMessage('Material '+item.material_code+' guardado localmente.');
+    return ok;
+  }
+  function advanceQuick() {
+    // Si el filtro es pendientes, el registro guardado saldrá de la lista.
+    // Un QR identifica solo un material: limpiar el escaneo tras guardar para seguir contando.
+    const candidates = scannedLabel ? groupedRows : filtered;
+    setSelectedRowId(nextQuickCountId(candidates,quickItem?.id));
+    if (scannedLabel) { setScannedLabel(null);setQuery(''); }
+  }
+
   function handleQrRead(label) {
     setScannerOpen(false);
     setShowFoundForm(false);
@@ -257,7 +295,7 @@ export default function CountPage({ user, campaignId, locationId, onBack }) {
   }, [groupedRows]);
 
   async function saveGroupChange(item, changes) {
-    if (closed || item.is_found) return;
+    if (closed || item.is_found) return false;
     try {
       const patch = { ...changes, counted_by: user.email, counted_at: new Date().toISOString() };
       if ('physical_qty' in changes) patch.physical_qty = parsePhysicalQuantity(changes.physical_qty);
@@ -265,7 +303,8 @@ export default function CountPage({ user, campaignId, locationId, onBack }) {
       const updated = await updateGroupCount(item, patch);
       setGroupCounts(current => current.some(row => row.id === updated.id)
         ? current.map(row => row.id === updated.id ? updated : row) : [...current, updated]);
-    } catch (error) { setMessage('No se guardó el conteo: ' + error.message); }
+      return true;
+    } catch (error) { setMessage('No se guardó el conteo: ' + error.message); return false; }
   }
 
   async function addFoundItem(event) {
@@ -311,14 +350,15 @@ export default function CountPage({ user, campaignId, locationId, onBack }) {
 
 
   async function updateFoundItem(item, changes) {
-    if (closed || !item.is_found || !item.found_record) return;
+    if (closed || !item.is_found || !item.found_record) return false;
     try {
       const patch = { ...changes };
       if ('physical_qty' in changes) patch.physical_qty = parsePhysicalQuantity(changes.physical_qty) ?? 0;
       if ('condition_qty' in changes) patch.condition_qty = parsePhysicalQuantity(changes.condition_qty) ?? 0;
       const updated = await patchFoundItem(item.id, patch);
       setFoundItems(currentRows => currentRows.map(row => row.id === updated.id ? updated : row));
-    } catch (error) { setMessage('No se guardó el material: ' + error.message); }
+      return true;
+    } catch (error) { setMessage('No se guardó el material: ' + error.message); return false; }
   }
 
   async function removeFoundItem(item) {
@@ -369,14 +409,14 @@ export default function CountPage({ user, campaignId, locationId, onBack }) {
     <section className="panel-card wide-card count-page">
       <div className="section-title">
         <div>
-          <button className="text-button" onClick={onBack}><ArrowLeft size={16} /> Volver</button>
+          <button className="text-button" onClick={()=>{if(allowQuickNavigation()) onBack();}}><ArrowLeft size={16} /> Volver</button>
           <h2>{location.location}</h2>
           <p>{campaign.name} · {location.warehouse} · Zona {location.zone}{location.assigned_group ? ` · ${location.assigned_group}` : ''}</p>
         </div>
         <div className="button-row">
-          <button className="secondary-button" disabled={closed} onClick={() => setShowFoundForm(true)}><Plus size={16} /> Agregar código nuevo</button>
+          <button className="secondary-button" disabled={closed||quickBusy} onClick={() => {if(allowQuickNavigation()) setShowFoundForm(true);}}><Plus size={16} /> Agregar código nuevo</button>
           <button className="secondary-button" onClick={backup}><Download size={16} /> Respaldo local</button>
-          <button className="primary-button" disabled={closed} onClick={finishLocation}><CheckCircle2 size={16} /> Finalizar ubicación</button>
+          <button className="primary-button" disabled={closed||quickBusy||quickDirty} onClick={finishLocation}><CheckCircle2 size={16} /> Finalizar ubicación</button>
         </div>
       </div>
 
@@ -392,13 +432,15 @@ export default function CountPage({ user, campaignId, locationId, onBack }) {
 
       <div className="search-box">
         <Search size={18} />
-        <input placeholder="Buscar por código, nombre, UM, lote o comentario..." value={query} onChange={(e) => { setScannedLabel(null); setQuery(e.target.value); }} />
+        <input placeholder="Buscar por código, nombre, UM, lote o comentario..." value={query} disabled={quickBusy} onChange={(e) => { if(allowQuickNavigation()){setScannedLabel(null); setQuery(e.target.value);} }} />
       </div>
 
       <div className="button-row" style={{ flexWrap: 'wrap', marginBlock: 12 }}>
-        <button type="button" className="primary-button" onClick={() => setScannerOpen(true)}>Escanear QR</button>
+        <button type="button" className="primary-button" disabled={quickBusy} onClick={() => {if(allowQuickNavigation()) setScannerOpen(true);}}>Escanear QR</button>
+        <button type="button" className={countMode==='quick'?'primary-button':'secondary-button'} disabled={quickBusy} aria-pressed={countMode==='quick'} onClick={()=>{if(allowQuickNavigation()){setCountMode('quick');setSelectedRowId(filtered.find(row=>row.count?.physical_qty==null)?.id || filtered[0]?.id || '');}}}>Conteo rápido</button>
+        <button type="button" className={countMode==='table'?'primary-button':'secondary-button'} disabled={quickBusy} aria-pressed={countMode==='table'} onClick={()=>{if(allowQuickNavigation())setCountMode('table');}}>Tabla tradicional</button>
         <label>Mostrar
-          <select value={countFilter} onChange={e => { setScannedLabel(null); setQuery(''); setCountFilter(e.target.value); }}>
+          <select value={countFilter} disabled={quickBusy} onChange={e => { if(allowQuickNavigation()){setScannedLabel(null); setQuery(''); setCountFilter(e.target.value);} }}>
             <option value="todos">Todos los materiales</option>
             <option value="pendientes">Pendientes</option>
             <option value="contados">Contados</option>
@@ -422,7 +464,7 @@ export default function CountPage({ user, campaignId, locationId, onBack }) {
           {!scanResult.matches.length && <p>El código no aparece en la base local de esta ubicación. Confirma que la base esté descargada antes de registrarlo como encontrado.</p>}
           <div className="button-row">
             {!closed && !scanResult.matches.length && (snapshotRows.length > 0 || String(locationId).startsWith('loc_found_')) && <button type="button" className="secondary-button" onClick={prepareFoundFromQr}>Preparar material encontrado</button>}
-            <button type="button" className="secondary-button" onClick={() => { setScannedLabel(null); setQuery(''); }}>Limpiar escaneo</button>
+            <button type="button" className="secondary-button" disabled={quickBusy} onClick={() => { if(allowQuickNavigation()){setScannedLabel(null); setQuery('');} }}>Limpiar escaneo</button>
           </div>
         </div>
       )}
@@ -482,7 +524,18 @@ export default function CountPage({ user, campaignId, locationId, onBack }) {
 
       {message && <div className="info-box">{message}</div>}
 
-      <div className="responsive-table">
+      {countMode==='quick' && !showFoundForm && (
+        quickItem ? <>
+          <label>Seleccionar material
+            <select disabled={quickBusy} value={quickItem.id} onChange={e=>selectQuick(e.target.value)}>
+              {filtered.map(row=><option key={row.id} value={row.id}>{row.material_code} · {row.unit} · {row.material_name}</option>)}
+            </select>
+          </label>
+          <QuickCountCard key={quickItem.id+':'+quickReset} item={quickItem} index={quickIndex} total={filtered.length} conditions={MATERIAL_CONDITIONS} closed={closed}
+            onSave={saveQuick} onAdvance={advanceQuick} onPrevious={()=>selectQuick(filtered[quickIndex-1]?.id)} onNext={()=>selectQuick(filtered[quickIndex+1]?.id)} onDirty={markQuickDirty} onBusy={markQuickBusy}/>
+        </> : <div className="empty-state inline-empty">No hay materiales que coincidan con el filtro actual. Revisa los demás filtros o escanea un código.</div>
+      )}
+      {countMode==='table' && <div className="responsive-table">
         <table className="count-table">
           <thead>
             <tr>
@@ -615,7 +668,7 @@ export default function CountPage({ user, campaignId, locationId, onBack }) {
             )}
           </tbody>
         </table>
-      </div>
+      </div>}
     </section>
   );
 }
