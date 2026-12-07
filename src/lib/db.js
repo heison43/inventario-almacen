@@ -889,6 +889,11 @@ export async function getPendingInventorySummary() {
   return { total: Object.values(byStore).reduce((a,b) => a+b,0), byStore, locations: [...locations.values()].sort((a,b) => String(a.location).localeCompare(String(b.location))) };
 }
 
+export async function listLocalGroupCountsForInspection() {
+  const db = await getDB();
+  return db.getAll('group_counts');
+}
+
 export async function createOperationalBackup() {
   const db = await getDB();
   const tx = db.transaction(OPERATIONAL_STORES, 'readonly');

@@ -1,6 +1,8 @@
 import { useCallback, useEffect, useState } from 'react';
 import { Download, RefreshCw, HardDrive, ShieldCheck } from 'lucide-react';
-import { createOperationalBackup, getPendingInventorySummary, listGroupConflicts } from '../lib/db.js';
+import { createOperationalBackup, getPendingInventorySummary, listGroupConflicts, listLocalGroupCountsForInspection } from '../lib/db.js';
+
+import { inspectBackup, compareBackupCounts } from '../lib/backupInspection.js';
 
 const LABELS = {
   campaigns: 'Campañas', locations: 'Ubicaciones', snapshot: 'Base de inventario',
@@ -13,6 +15,8 @@ const LABELS = {
 export default function SyncCenterPage({ onSync, syncBusy, lastSync, onlineMode }) {
   const [summary, setSummary] = useState(null);
   const [conflicts, setConflicts] = useState([]);
+  const [inspection, setInspection] = useState(null);
+  const [inspecting, setInspecting] = useState(false);
   const [network, setNetwork] = useState(() => navigator.onLine);
   const [storage, setStorage] = useState('No comprobado');
   const [message, setMessage] = useState('');
@@ -44,6 +48,24 @@ export default function SyncCenterPage({ onSync, syncBusy, lastSync, onlineMode 
       setStorage(granted ? 'Concedido' : 'No concedido');
       setMessage(granted ? 'El navegador concedió almacenamiento persistente. Conserva respaldos igualmente.' : 'El navegador no concedió persistencia. Conserva respaldos y no borres los datos del sitio.');
     } catch (error) { setMessage('No se pudo solicitar persistencia: ' + error.message); }
+  }
+
+  async function inspectFile(event) {
+    const file = event.target.files?.[0];
+    event.target.value = '';
+    if (!file) return;
+    setInspection(null);
+    setInspecting(true);
+    try {
+      if (file.size > 80 * 1024 * 1024) throw new Error('El archivo supera 80 MB. Solicita revisión técnica.');
+      const backup = JSON.parse(await file.text());
+      const summary = inspectBackup(backup);
+      const current = await listLocalGroupCountsForInspection();
+      const comparison = compareBackupCounts(backup,current);
+      setInspection({name:file.name,summary,comparison});
+      setMessage('Inspección de respaldo terminada. No se importaron registros ni se modificó Supabase.');
+    } catch (error) { setMessage('No se pudo inspeccionar el respaldo: '+error.message); }
+    finally { setInspecting(false); }
   }
 
   async function backup() {
@@ -99,6 +121,27 @@ export default function SyncCenterPage({ onSync, syncBusy, lastSync, onlineMode 
         </tbody></table></div>
       </details>)}
     </section>}
+    <section className="found-form" aria-label="Inspección de respaldo">
+      <h3>Inspeccionar respaldo JSON</h3>
+      <p>Comprueba la estructura y compara conteos pendientes con este navegador. El archivo se lee localmente. No restaura ni envía datos.</p>
+      <label>Seleccionar respaldo <input type="file" accept=".json,application/json" onChange={inspectFile} disabled={inspecting}/></label>
+      {inspecting && <p>Analizando archivo...</p>}
+      {inspection && <>
+        <p><strong>{inspection.name}</strong> · Fecha: {inspection.summary.exportedAt || 'No disponible'}</p>
+        <div className="stats-grid">
+          <div className="stat-card"><span>Pendientes en respaldo (todos los tipos)</span><strong>{inspection.summary.totalPending}</strong></div>
+          <div className="stat-card"><span>Conteos no presentes localmente</span><strong>{inspection.comparison.missing}</strong></div>
+          <div className="stat-card"><span>Conteos equivalentes</span><strong>{inspection.comparison.equivalent}</strong></div>
+          <div className="stat-card"><span>Conteos distintos</span><strong>{inspection.comparison.different}</strong></div>
+        </div>
+        <div className="table-wrap"><table><thead><tr><th>Material</th><th>Ubicación</th><th>Respaldo</th><th>Local</th><th>Resultado</th></tr></thead><tbody>
+          {inspection.comparison.rows.slice(0,100).map(row=><tr key={row.id}><td>{row.code}</td><td>{row.location}</td><td>{row.backupQty??'—'}</td><td>{row.currentQty??'—'}</td><td>{{missing:'No presente',equivalent:'Equivalente',different:'Diferente'}[row.state]}</td></tr>)}
+        </tbody></table></div>
+        {inspection.comparison.rows.length>100 && <p>Se muestran los primeros 100 conteos; los totales incluyen todos.</p>}
+        <p>La comparación es solo contra la copia local; no confirma si el servidor ya recibió el registro.</p>
+        <button type="button" className="secondary-button" onClick={()=>setInspection(null)}>Cerrar inspección</button>
+      </>}
+    </section>
     <h3>Detalle por tipo</h3>
     <div className="table-wrap"><table><thead><tr><th>Tipo</th><th>Pendientes</th></tr></thead><tbody>
       {Object.entries(summary?.byStore || {}).map(([key,count]) => <tr key={key}><td>{LABELS[key] || key}</td><td>{count}</td></tr>)}

@@ -41,3 +41,9 @@ Se interpreta el formato de etiqueta WMS separado por comas: código, ubicación
 - Si otro dispositivo modificó la revisión o ya registró un contenido distinto, se conserva el conteo local pendiente y se detiene la publicación de cierres de ese envío. El mensaje indica códigos y ubicaciones para intervención del supervisor. No se resuelven conflictos automáticamente ni se descarta información.
 - Los registros pendientes antiguos que carecen de revisión base se consideran conflicto si existe contenido remoto distinto. Esta protección corresponde a `group_counts`; encontrados, asignaciones, cierres y reconteos aún requieren control de concurrencia equivalente y reglas definitivas de servidor. No constituye un bloqueo distribuido completo y no protege frente a clientes antiguos que escriben sin condición.
 - No requiere migración en esta etapa. Verificar en un entorno de prueba el comportamiento con RLS, dos dispositivos, reintentos tras pérdida de red y volumen de datos. Las pruebas unitarias puras no sustituyen estas pruebas.
+
+
+## Entrega: inspección de respaldos y conflictos
+- Los conflictos agrupados se guardan localmente y se muestran en el centro de sincronización con comparación de cantidades, estado, observaciones y fecha. No hay resolución forzada ni cierre remoto automático.
+- El centro de sincronización acepta un respaldo JSON de emergencia para inspección local de su estructura, totales pendientes y comparación con conteos existentes en el navegador. Detecta duplicados de IDs y distingue ausentes, equivalentes y distintos. No restaura datos, no verifica autenticidad del archivo ni consulta Supabase. Límite inicial 80 MB.
+- La restauración controlada y la sesión persistente offline requieren todavía validación de identidad, pruebas integrales y procedimiento de supervisor.
