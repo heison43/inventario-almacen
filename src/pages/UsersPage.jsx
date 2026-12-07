@@ -1,3 +1,4 @@
+import TeamRosterPanel from '../components/TeamRosterPanel.jsx';
 import { Plus, RefreshCw } from 'lucide-react';
 import { useEffect, useState } from 'react';
 import { ensureDefaultUsers, listAppUsers, listAuthorizedUsers, saveAppUser } from '../lib/db.js';
@@ -126,6 +127,7 @@ export default function UsersPage() {
         </>
       )}
 
+      {import.meta.env.VITE_ENABLE_TEAM_ROSTER === 'true' && <TeamRosterPanel />}
       <h3>Usuarios registrados</h3>
       <div className="responsive-table users-table">
         <table>
