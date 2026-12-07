@@ -1,6 +1,6 @@
 import { openDB } from 'idb';
 import { deriveZoneFromLocation, uid } from './utils.js';
-import { samePendingRow } from './countIntegrity.js';
+import { samePendingRow, checkClosure, locationIsClosed } from './countIntegrity.js';
 
 const DB_NAME = 'inventario-almacen-db';
 const DB_VERSION = 11;
@@ -381,6 +381,31 @@ export async function createDiscoveredLocation({ campaign, location, assignedGro
   return { ok: true, existing: false, location: record, message: `Ubicación encontrada ${cleanLocation} agregada. Ingresa a la tarjeta y agrega los códigos físicos.` };
 }
 
+// Cierre local atómico: valida el estado persistido, no las filas de la pantalla.
+export async function finalizeLocationLocally(locationId) {
+  const db = await getDB();
+  const tx = db.transaction(['locations', 'snapshot', 'group_counts', 'found_items'], 'readwrite');
+  const store = tx.objectStore('locations');
+  const location = await store.get(locationId);
+  if (!location) { await tx.done; throw new Error('Ubicación no disponible.'); }
+  if (locationIsClosed(location)) { await tx.done; return location; }
+  const [snapshot, counts, found] = await Promise.all(
+    ['snapshot','group_counts','found_items'].map(name => tx.objectStore(name).index('location_id').getAll(locationId))
+  );
+  try {
+    if ([...snapshot,...counts,...found].some(row => row.campaign_id !== location.campaign_id || row.location !== location.location)) throw new Error('La base local contiene registros inconsistentes. Actualiza y revisa la ubicación.');
+    checkClosure({
+      expectedIds: snapshot.map(buildGroupCountId), counts, found,
+      discovered: Boolean(location.created_from_physical || String(locationId).startsWith('loc_found_'))
+    });
+  } catch (error) { await tx.done; throw error; }
+  const now = new Date().toISOString();
+  const updated = { ...location, status:'finalizada', finished_at:now, updated_at:now, sync_status:'pending' };
+  await store.put(updated);
+  await tx.done;
+  return updated;
+}
+
 export async function listPendingLocations() {
   const db = await getDB();
   return db.getAllFromIndex('locations', 'sync_status', 'pending');
@@ -553,8 +578,12 @@ export async function listPendingGroupCounts() {
 
 export async function updateGroupCount(group, changes) {
   const db = await getDB();
+  const tx = db.transaction(['locations', 'group_counts'], 'readwrite');
+  const store = tx.objectStore('group_counts');
+  const location = await tx.objectStore('locations').get(group.location_id);
+  if (!location || locationIsClosed(location)) { await tx.done; throw new Error('La ubicación está cerrada o no disponible.'); }
   const id = group.id || buildGroupCountId(group);
-  const current = await db.get('group_counts', id);
+  const current = await store.get(id);
   const now = new Date().toISOString();
   const updated = {
     ...(current || {
@@ -578,12 +607,16 @@ export async function updateGroupCount(group, changes) {
     sync_status: 'pending',
     updated_at: now
   };
-  await db.put('group_counts', updated);
+  await store.put(updated);
+  await tx.done;
   return updated;
 }
 
 export async function saveFoundItem(item) {
   const db = await getDB();
+  const tx = db.transaction(['locations', 'found_items'], 'readwrite');
+  const location = await tx.objectStore('locations').get(item.location_id);
+  if (!location || locationIsClosed(location)) { await tx.done; throw new Error('La ubicación está cerrada o no disponible.'); }
   const record = {
     id: item.id || uid('found'),
     ...item,
@@ -595,7 +628,8 @@ export async function saveFoundItem(item) {
     created_at: item.created_at || new Date().toISOString(),
     updated_at: new Date().toISOString()
   };
-  await db.put('found_items', record);
+  await tx.objectStore('found_items').put(record);
+  await tx.done;
   return record;
 }
 
@@ -702,7 +736,7 @@ export async function listLocationSyncStates(locationIds = []) {
 
 export async function deleteFoundItem(id, { queueRemote = true } = {}) {
   const db = await getDB();
-  const tx = db.transaction(['found_items', 'deleted_records'], 'readwrite');
+  const tx = db.transaction(['locations', 'found_items', 'deleted_records'], 'readwrite');
   const foundStore = tx.objectStore('found_items');
   const deletedStore = tx.objectStore('deleted_records');
   const current = await foundStore.get(id);
@@ -710,6 +744,9 @@ export async function deleteFoundItem(id, { queueRemote = true } = {}) {
     await tx.done;
     return null;
   }
+
+  const location = await tx.objectStore('locations').get(current.location_id);
+  if (!location || locationIsClosed(location)) { await tx.done; throw new Error('La ubicación está cerrada o no disponible.'); }
 
   // Si el registro ya pudo haber llegado a Supabase, dejamos una marca local
   // para que la siguiente sincronización lo elimine también en la nube.
