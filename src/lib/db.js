@@ -1,3 +1,5 @@
+import { validateQuickCount } from './quickCount.js';
+import { inspectBackup } from './backupInspection.js';
 import { openDB } from 'idb';
 import { deriveZoneFromLocation, uid, getStatusFromDifference } from './utils.js';
 import { samePendingRow, checkClosure, locationIsClosed } from './countIntegrity.js';
@@ -887,6 +889,64 @@ export async function getPendingInventorySummary() {
     });
   });
   return { total: Object.values(byStore).reduce((a,b) => a+b,0), byStore, locations: [...locations.values()].sort((a,b) => String(a.location).localeCompare(String(b.location))) };
+}
+
+// Recuperación conservadora: únicamente conteos pendientes ausentes, con base
+// ya descargada y ubicación abierta. Nunca reemplaza filas ni reabre ubicaciones.
+export async function recoverMissingGroupCounts(backup,user) {
+  if(user?.role !== 'admin' || !user.email) throw new Error('Se requiere administrador.');
+  inspectBackup(backup);
+  const candidates=backup.stores.group_counts.filter(row=>row.sync_status==='pending');
+  if(candidates.length>10000) throw new Error('El respaldo contiene más de 10.000 conteos pendientes. Solicita revisión técnica.');
+  const db=await getDB();
+  const tx=db.transaction(['campaigns','locations','snapshot','group_counts'],'readwrite');
+  const counts=tx.objectStore('group_counts');
+  const report={recovered:0,existing:0,unavailable:0,invalid:0};
+  const baseByLocation=new Map();
+  try {
+    for(const source of candidates) {
+      if(await counts.get(source.id)) { report.existing++;continue; }
+      if(typeof source.location_id!=='string'||typeof source.campaign_id!=='string'){report.invalid++;continue;}
+      const loc=await tx.objectStore('locations').get(source.location_id);
+      const campaign=await tx.objectStore('campaigns').get(source.campaign_id);
+      if(!loc||!campaign||campaign.status!=='activa'||locationIsClosed(loc)||loc.campaign_id!==campaign.id){report.unavailable++;continue;}
+      if(!baseByLocation.has(loc.id)){
+        const snapshots=await tx.objectStore('snapshot').index('location_id').getAll(loc.id);
+        const byId=new Map();
+        for(const row of snapshots){
+          if(row.campaign_id!==campaign.id||row.location!==loc.location)continue;
+          const id=buildGroupCountId(row);
+          const current=byId.get(id);
+          byId.set(id,{...row,system_qty:Number(current?.system_qty||0)+Number(row.system_qty||0)});
+        }
+        baseByLocation.set(loc.id,byId);
+      }
+      const base=baseByLocation.get(loc.id).get(source.id);
+      if(!base){report.unavailable++;continue;}
+      let patch;
+      try {
+        if(typeof source.physical_qty!=='number' && typeof source.physical_qty!=='string')throw new Error('Cantidad inválida.');
+        if(source.condition_qty!=null && typeof source.condition_qty!=='number' && typeof source.condition_qty!=='string')throw new Error('Afectación inválida.');
+        if(!['buen_estado','mal_estado','vencido','averiado','oxidado','sin_identificar','otro'].includes(source.material_condition||'buen_estado'))throw new Error('Estado inválido.');
+        patch=validateQuickCount(source);
+      } catch {report.invalid++;continue;}
+      const now=new Date().toISOString();
+      await counts.add({
+        id:source.id,campaign_id:base.campaign_id,location_id:base.location_id,warehouse:base.warehouse,zone:base.zone,
+        location:base.location,material_code:base.material_code,material_name:base.material_name||'',material_name_cn:base.material_name_cn||'',unit:base.unit||'',
+        ...patch,status:getStatusFromDifference(patch.physical_qty,base.system_qty),
+        counted_by:user.email,counted_at:now,created_at:now,updated_at:now,sync_status:'pending',
+        _base_updated_at:null
+      });
+      report.recovered++;
+    }
+    await tx.done;
+    return report;
+  } catch(error){
+    try{tx.abort();}catch{}
+    try{await tx.done;}catch{}
+    throw error;
+  }
 }
 
 export async function listLocalGroupCountsForInspection() {
