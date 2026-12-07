@@ -591,16 +591,41 @@ export async function saveGroupCounts(rows, options = {}) {
     ? { ...row, _base_updated_at: row.updated_at } : row), options);
 }
 
+export async function rememberGroupConflict(sent, remote, reason) {
+  const db = await getDB();
+  const tx = db.transaction('group_counts','readwrite');
+  const current = await tx.store.get(sent.id);
+  if (current?.sync_status === 'pending' && current._base_updated_at === sent._base_updated_at) {
+    const detail = JSON.stringify({
+      reason,
+      remote: remote ? { physical_qty:remote.physical_qty, condition_qty:remote.condition_qty, material_condition:remote.material_condition, comment:remote.comment, counted_by:remote.counted_by, counted_at:remote.counted_at, updated_at:remote.updated_at } : null
+    });
+    await tx.store.put({ ...current, _sync_conflict:detail });
+  }
+  await tx.done;
+}
+
+export async function listGroupConflicts() {
+  const pending = await listPendingGroupCounts();
+  return pending.filter(row => row._sync_conflict).map(row => {
+    let detail;
+    try { detail = JSON.parse(row._sync_conflict); } catch { detail = {reason:'Conflicto sin detalle disponible',remote:null}; }
+    return { id:row.id, material_code:row.material_code, material_name:row.material_name, location:row.location, physical_qty:row.physical_qty, condition_qty:row.condition_qty, material_condition:row.material_condition, comment:row.comment, counted_by:row.counted_by, counted_at:row.counted_at, ...detail };
+  });
+}
+
 export async function acknowledgeGroupCount(sent, remote) {
   const db = await getDB();
   const tx = db.transaction('group_counts','readwrite');
   const current = await tx.store.get(sent.id);
   if (current?.sync_status === 'pending' && current._base_updated_at === sent._base_updated_at) {
     if (samePendingRow(current,sent)) {
-      await tx.store.put({ ...current, updated_at:remote.updated_at, _base_updated_at:remote.updated_at, sync_status:'synced' });
+      const { _sync_conflict, ...clean } = current;
+      await tx.store.put({ ...clean, updated_at:remote.updated_at, _base_updated_at:remote.updated_at, sync_status:'synced' });
     } else {
       // Una edición hecha durante el envío sigue pendiente, pero parte de la nueva revisión.
-      await tx.store.put({ ...current, _base_updated_at:remote.updated_at });
+      const { _sync_conflict, ...clean } = current;
+      await tx.store.put({ ...clean, _base_updated_at:remote.updated_at });
     }
   }
   await tx.done;

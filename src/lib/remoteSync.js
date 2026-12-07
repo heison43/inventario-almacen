@@ -5,6 +5,7 @@ import {
   listPendingLocations,
   acknowledgeSyncedRows,
   acknowledgeGroupCount,
+  rememberGroupConflict,
   clearDeletedRecords,
   replaceAppUsers,
   saveAuthorizedUsers,
@@ -87,7 +88,7 @@ async function pushGroupCountsSafely(pending, user) {
   let confirmed = 0;
   for (const chunk of chunkRows(pending, 100)) {
     const payloadById = new Map(chunk.map(sent => {
-      const { sync_status, created_at, _base_updated_at, ...row } = sent;
+      const { sync_status, created_at, _base_updated_at, _sync_conflict, ...row } = sent;
       return [sent.id, { ...row, counted_by: row.counted_by || user?.email || '', updated_at: row.updated_at || new Date().toISOString() }];
     }));
     const { data, error } = await supabase.from('group_counts').select('*').in('id', chunk.map(row => row.id));
@@ -99,20 +100,29 @@ async function pushGroupCountsSafely(pending, user) {
       await acknowledgeGroupCount(sent, remote);
       confirmed += 1;
     }
+    async function conflict(sent, remote, reason) {
+      conflicts.push(sent);
+      await rememberGroupConflict(sent, remote, reason);
+    }
     for (const sent of chunk) {
       const payload = payloadById.get(sent.id);
       const remote = remoteById.get(sent.id);
       const decision = decideCountWrite({ ...payload, _base_updated_at: sent._base_updated_at }, remote);
       if (decision === 'confirmed') { await confirm(sent, remote); continue; }
       if (decision === 'insert') { inserts.push(sent); continue; }
-      if (decision === 'conflict') { conflicts.push(sent); continue; }
+      if (decision === 'conflict') { await conflict(sent,remote,'La revisión remota cambió o no está disponible.'); continue; }
       // El nuevo timestamp debe diferir del anterior incluso con reloj desajustado.
       const nextTime = new Date(Math.max(Date.now(), Date.parse(remote.updated_at) + 1)).toISOString();
       const { id, ...patch } = payload;
       const updated = await supabase.from('group_counts').update({ ...patch, updated_at: nextTime })
         .eq('id', id).eq('updated_at', remote.updated_at).select('*').maybeSingle();
       if (updated.error) throw new Error('group_counts: ' + updated.error.message);
-      if (!updated.data || !sameCountPayload(payload,updated.data)) { conflicts.push(sent); continue; }
+      if (!updated.data || !sameCountPayload(payload,updated.data)) {
+        const latest = await supabase.from('group_counts').select('*').eq('id',id).maybeSingle();
+        if (latest.error) throw new Error('group_counts: ' + latest.error.message);
+        await conflict(sent,latest.data,'La revisión cambió durante el envío.');
+        continue;
+      }
       await confirm(sent, updated.data);
     }
     if (inserts.length) {
@@ -128,7 +138,7 @@ async function pushGroupCountsSafely(pending, user) {
       }
       for (const sent of inserts) {
         const remote = returned.get(sent.id);
-        if (!sameCountPayload(payloadById.get(sent.id),remote)) { conflicts.push(sent); continue; }
+        if (!sameCountPayload(payloadById.get(sent.id),remote)) { await conflict(sent,remote,'Ya existe un conteo distinto o no fue confirmado.'); continue; }
         await confirm(sent, remote);
       }
     }
