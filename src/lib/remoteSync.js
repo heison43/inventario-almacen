@@ -14,7 +14,9 @@ import {
   saveLocations,
   pruneSyncedFoundItemsMissingFromRemote,
   saveSnapshotItems,
-  deleteLocalCampaignCascade
+  deleteLocalCampaignCascade,
+  getLocalCampaignWork,
+  getPendingInventorySummary
 } from './db.js';
 import { isSupabaseConfigured, supabase } from './supabaseClient.js';
 import { syncReviewPendingChanges } from './reviewService.js';
@@ -68,8 +70,10 @@ async function upsertInChunks(table, rows, options = {}) {
   if (!rows?.length) return 0;
   let total = 0;
   for (const chunk of chunkRows(rows)) {
-    const { error } = await supabase.from(table).upsert(chunk, options);
+    const { data, error } = await supabase.from(table).upsert(chunk, options).select('id');
     if (error) throw new Error(`${table}: ${error.message}`);
+    const confirmed = new Set((data || []).map(row => row.id));
+    if (chunk.some(row => !confirmed.has(row.id))) throw new Error(`${table}: el servidor no confirmó todos los registros. Se conservan pendientes.`);
     total += chunk.length;
   }
   return total;
@@ -180,11 +184,12 @@ async function performPendingSync(user) {
     // por eso se actualizan con UPDATE. Las ubicaciones encontradas físicamente
     // sí deben insertarse si no existían en Supabase.
     const insertedManualLocations = await upsertInChunks('campaign_locations', manualLocationPayload, { onConflict: 'id' });
-    const updatedRegularLocations = await updateInChunks('campaign_locations', regularLocationPayload);
-    const syncedLocations = insertedManualLocations + updatedRegularLocations;
     const syncedGroups = await upsertInChunks('group_counts', groupPayload, { onConflict: 'id' });
     const syncedFound = await upsertInChunks('found_items', foundPayload, { onConflict: 'id' });
     const deletedFound = await deleteInChunks('found_items', foundDeleteIds);
+    // Publicar el estado de ubicaciones ordinarias después de sus conteos.
+    const updatedRegularLocations = await updateInChunks('campaign_locations', regularLocationPayload);
+    const syncedLocations = insertedManualLocations + updatedRegularLocations;
 
     await acknowledgeSyncedRows('locations', pendingLocations);
     await acknowledgeSyncedRows('group_counts', pendingGroups);
@@ -192,10 +197,13 @@ async function performPendingSync(user) {
     await clearDeletedRecords(pendingDeletes.filter((row) => row.table === 'found_items' && row.record_id).map((row) => row.id));
 
     const reviewSync = await syncReviewPendingChanges(user);
+    const pending = await getPendingInventorySummary();
 
     return {
-      ok: true,
-      message: `Sincronización lista. Conteos: ${syncedGroups}, nuevos: ${syncedFound}, eliminados: ${deletedFound}, ubicaciones: ${syncedLocations}. ${reviewSync.ok ? reviewSync.message : `Revisión pendiente: ${reviewSync.message}`}`
+      ok: reviewSync.ok,
+      pending: pending.total,
+      allConfirmed: reviewSync.ok && pending.total === 0,
+      message: `Envío procesado. Conteos: ${syncedGroups}, nuevos: ${syncedFound}, eliminados: ${deletedFound}, ubicaciones: ${syncedLocations}. ${reviewSync.ok ? reviewSync.message : `Revisión pendiente: ${reviewSync.message}`} Pendientes en el dispositivo: ${pending.total}.`
     };
   } catch (error) {
     return { ok: false, message: error.message };
@@ -215,6 +223,9 @@ export async function deleteCampaignEverywhere(campaignId, { allowWithCounts = f
   if (!campaignId) return { ok: false, message: 'No se recibió campaña para eliminar.' };
 
   try {
+    if (!allowWithCounts && await getLocalCampaignWork(campaignId) > 0) {
+      return { ok: false, message: 'No se eliminó: esta campaña contiene trabajo registrado en el dispositivo, incluso sin sincronizar.' };
+    }
     if (isSupabaseConfigured) {
       const [countedRows, foundRows] = await Promise.all([
         countRows('group_counts', (query) => query.eq('campaign_id', campaignId)),

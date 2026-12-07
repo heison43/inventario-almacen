@@ -710,6 +710,63 @@ export async function clearDeletedRecords(ids) {
   await tx.done;
 }
 
+// Inventario local: no incluye credenciales, tokens ni tablas de usuarios.
+export const OPERATIONAL_STORES = [
+  'campaigns', 'locations', 'snapshot', 'counts', 'group_counts', 'found_items',
+  'deleted_records', 'review_batches', 'review_items', 'review_wms_stock',
+  'review_recounts', 'review_recount_lines'
+];
+
+export async function getPendingInventorySummary() {
+  const db = await getDB();
+  const tx = db.transaction(OPERATIONAL_STORES, 'readonly');
+  const rowsByStore = await Promise.all(OPERATIONAL_STORES.map(
+    name => tx.objectStore(name).index('sync_status').getAll('pending')
+  ));
+  await tx.done;
+  const byStore = Object.fromEntries(OPERATIONAL_STORES.map((name, index) => [name, rowsByStore[index].length]));
+  const locations = new Map();
+  rowsByStore.forEach((rows, index) => {
+    const name = OPERATIONAL_STORES[index];
+    if (!['locations', 'group_counts', 'found_items', 'deleted_records', 'counts'].includes(name)) return;
+    rows.forEach(row => {
+      const id = name === 'locations' ? row.id : row.location_id;
+      if (!id) return;
+      const entry = locations.get(id) || { id, campaignId: row.campaign_id, location: row.location || id, pending: 0 };
+      entry.pending += 1;
+      locations.set(id, entry);
+    });
+  });
+  return { total: Object.values(byStore).reduce((a,b) => a+b,0), byStore, locations: [...locations.values()].sort((a,b) => String(a.location).localeCompare(String(b.location))) };
+}
+
+export async function createOperationalBackup() {
+  const db = await getDB();
+  const tx = db.transaction(OPERATIONAL_STORES, 'readonly');
+  const rows = await Promise.all(OPERATIONAL_STORES.map(name => tx.objectStore(name).getAll()));
+  await tx.done;
+  return {
+    format: 'inventario-almacen-operational-backup',
+    version: 1,
+    databaseVersion: DB_VERSION,
+    exportedAt: new Date().toISOString(),
+    stores: Object.fromEntries(OPERATIONAL_STORES.map((name, index) => [name, rows[index]]))
+  };
+}
+
+export async function getLocalCampaignWork(campaignId) {
+  const db = await getDB();
+  const tx = db.transaction(['group_counts', 'found_items', 'counts', 'deleted_records'], 'readonly');
+  const [groups, found, legacy, deleted] = await Promise.all([
+    tx.objectStore('group_counts').index('campaign_id').getAll(campaignId),
+    tx.objectStore('found_items').index('campaign_id').getAll(campaignId),
+    tx.objectStore('counts').index('campaign_id').getAll(campaignId),
+    tx.objectStore('deleted_records').getAll()
+  ]);
+  await tx.done;
+  return groups.length + found.length + legacy.filter(row => row.physical_qty != null || row.sync_status === 'pending').length + deleted.filter(row => row.campaign_id === campaignId).length;
+}
+
 export async function clearLocalDatabase() {
   const db = await getDB();
   const stores = ['campaigns', 'locations', 'snapshot', 'counts', 'group_counts', 'found_items', 'deleted_records', 'review_batches', 'review_items', 'review_wms_stock', 'review_recounts', 'review_recount_lines'];
