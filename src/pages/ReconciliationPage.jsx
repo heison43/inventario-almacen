@@ -2,6 +2,7 @@ import { ChevronLeft, ChevronRight, Download, RefreshCw, Search } from 'lucide-r
 import { useDeferredValue, useEffect, useMemo, useState } from 'react';
 import { listCampaigns, listLocations } from '../lib/db.js';
 import { buildReconciliation, exportReconciliationXlsx } from '../lib/reconciliation.js';
+import { findLocationDifferences } from '../lib/locationDifferences.js';
 import { formatNumber, statusLabel } from '../lib/utils.js';
 import { isSupabaseConfigured } from '../lib/supabaseClient.js';
 import { pullFromSupabase } from '../lib/remoteSync.js';
@@ -24,6 +25,8 @@ export default function ReconciliationPage({ selectedCampaignId }) {
   const [refreshing, setRefreshing] = useState(false);
   const [currentPage, setCurrentPage] = useState(1);
   const [pageSize, setPageSize] = useState(DEFAULT_PAGE_SIZE);
+  const [analysisOpen,setAnalysisOpen]=useState(false);
+  const [analysisPage,setAnalysisPage]=useState(1);
 
   useEffect(() => { loadCampaigns(); }, []);
 
@@ -174,6 +177,10 @@ export default function ReconciliationPage({ selectedCampaignId }) {
     });
   }, [rows, statusFilter, locationFilter, deferredQuery]);
 
+  const locationDifferences=useMemo(()=>analysisOpen?findLocationDifferences(rows):[],[rows,analysisOpen]);
+  const analysisPageCount=Math.max(1,Math.ceil(locationDifferences.length/25));
+  const safeAnalysisPage=Math.min(analysisPage,analysisPageCount);
+  useEffect(()=>setAnalysisPage(1),[rows]);
   const pageCount = Math.max(1, Math.ceil(filteredRows.length / pageSize));
   const safePage = Math.min(currentPage, pageCount);
   const pageRows = useMemo(() => {
@@ -265,6 +272,27 @@ export default function ReconciliationPage({ selectedCampaignId }) {
         <Stat label="Pendientes" value={summary.pendiente || 0} />
         <Stat label="Nuevos" value={summary.encontrado || 0} />
       </div>
+
+      <details className="assignment-panel" open={analysisOpen} onToggle={e=>setAnalysisOpen(e.currentTarget.open)}>
+        <summary>Analizar posibles diferencias de ubicación</summary>
+        <p>Busca faltantes y sobrantes del mismo código y UM en distintas ubicaciones de una misma campaña y almacén. Usa todos los registros de las campañas seleccionadas, independientemente del filtro de la tabla.</p>
+        <p>Es una hipótesis para reconteo, no una confirmación de traslado ni de existencias. La copia puede contener conteos locales sin sincronizar. No se comparan cortes de campañas diferentes.</p>
+        {analysisOpen && <>
+          <p><strong>{locationDifferences.length}</strong> códigos/UM con posibles compensaciones · {locationDifferences.filter(r=>r.balanced).length} con saldo neto cero en datos disponibles y sin conteos pendientes observados.</p>
+          {locationDifferences.slice((safeAnalysisPage-1)*25,safeAnalysisPage*25).map(item=><div key={item.key} className="info-box">
+            <strong>{item.material_code} · {item.unit} · {item.material_name}</strong>
+            <p>{item.campaign_name} · {item.warehouse}</p>
+            <div className="table-wrap"><table><thead><tr><th>Ubicación</th><th>Diferencia neta</th></tr></thead><tbody>
+              {[...item.shortages,...item.surpluses].map(row=><tr key={row.location}><td>{row.location}</td><td>{formatNumber(row.net)}</td></tr>)}
+            </tbody></table></div>
+            <p>Faltante: {formatNumber(item.missing)} · Sobrante: {formatNumber(item.excess)} · Cantidad potencialmente compensable: {formatNumber(item.potential)} · Diferencia neta: {formatNumber(item.net)}</p>
+            {item.incomplete&&<p>Existen conteos pendientes observados para este código. Análisis parcial.</p>}
+            <button type="button" className="secondary-button" onClick={()=>{setQuery(item.material_code);setLocationFilter('todos');setStatusFilter('todos');}}>Consultar código en tabla</button>
+          </div>)}
+          {locationDifferences.length===0&&<p>No se encontraron diferencias opuestas con los criterios indicados.</p>}
+          {analysisPageCount>1&&<div className="pagination-controls"><button type="button" className="secondary-button" disabled={safeAnalysisPage===1} onClick={()=>setAnalysisPage(safeAnalysisPage-1)}>Anterior</button><span>{safeAnalysisPage} / {analysisPageCount}</span><button type="button" className="secondary-button" disabled={safeAnalysisPage===analysisPageCount} onClick={()=>setAnalysisPage(safeAnalysisPage+1)}>Siguiente</button></div>}
+        </>}
+      </details>
 
       <div className="table-toolbar">
         <span>

@@ -80,3 +80,7 @@ Se interpreta el formato de etiqueta WMS separado por comas: código, ubicación
 ## Entrega: integridad de importación
 - La importación valida cantidades de sistema y no convierte texto inválido o celdas vacías en cero. Las celdas numéricas Excel se conservan; texto con un separador se interpreta como decimal, y se admite agrupación colombiana con coma decimal. Para evitar ambigüedad de miles, usar celdas numéricas Excel. Los negativos de sistema se conservan como datos del archivo, no como conteos físicos.
 - Rechaza ubicaciones vacías y códigos vacíos dentro de la zona seleccionada antes de guardar la campaña. Informa registros incluidos y excluidos por filtro; la numeración identifica registros de datos, no filas físicas Excel. La clave de snapshot de campañas nuevas incluye UM, evitando combinar unidades distintas del mismo código y lote. No modifica campañas anteriores. Validar compatibilidad de IDs con migraciones y exportaciones en pruebas integrales.
+
+
+## Entrega: análisis de posibles diferencias de ubicación
+- Dentro de Conciliación se incorpora un análisis opcional bajo un desplegable, calculado al abrirlo. Agrupa código, UM, almacén y campaña; netea por ubicación y presenta faltantes/sobrantes opuestos, potencialmente compensables y saldo neto. Omite UM vacía, no combina cortes diferentes y advierte sobre conteos pendientes y datos locales. No crea traslados, modifica conteos ni certifica equivalencia de lotes; es apoyo al reconteo. Paginado a 25 candidatos y acceso al filtro de código existente.
