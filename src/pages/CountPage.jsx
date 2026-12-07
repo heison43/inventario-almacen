@@ -116,7 +116,7 @@ function groupSnapshotRows(snapshots, groupCounts, foundItems) {
   return [...groups, ...foundGroups].sort((a, b) => `${a.material_code}-${a.material_name}`.localeCompare(`${b.material_code}-${b.material_name}`));
 }
 
-export default function CountPage({ user, campaignId, locationId, onBack }) {
+export default function CountPage({ user, campaignId, locationId, onBack, navigationGuard }) {
   const [campaign, setCampaign] = useState(null);
   const [location, setLocation] = useState(null);
   const [snapshotRows, setSnapshotRows] = useState([]);
@@ -143,6 +143,12 @@ export default function CountPage({ user, campaignId, locationId, onBack }) {
     window.addEventListener('beforeunload',warn);
     return ()=>window.removeEventListener('beforeunload',warn);
   },[]);
+  useEffect(()=>{
+    if(!navigationGuard)return;
+    const guard={allowNavigation:allowQuickNavigation,hasDraft:()=>dirtyRef.current||busyRef.current};
+    navigationGuard.current=guard;
+    return()=>{if(navigationGuard.current===guard)navigationGuard.current=null;};
+  },[navigationGuard]);
   const [scannerOpen, setScannerOpen] = useState(false);
   const [scannedLabel, setScannedLabel] = useState(null);
   const [countFilter, setCountFilter] = useState('todos');
@@ -524,7 +530,7 @@ export default function CountPage({ user, campaignId, locationId, onBack }) {
 
       {message && <div className="info-box">{message}</div>}
 
-      {countMode==='quick' && !showFoundForm && (
+      {countMode==='quick' && !showFoundForm && !scannerOpen && (
         quickItem ? <>
           <label>Seleccionar material
             <select disabled={quickBusy} value={quickItem.id} onChange={e=>selectQuick(e.target.value)}>

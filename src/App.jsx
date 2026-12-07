@@ -28,6 +28,7 @@ export default function App() {
   const [syncBusy, setSyncBusy] = useState(false);
   const [lastSync, setLastSync] = useState(null);
   const syncLock = useRef(false);
+  const countNavigationGuard = useRef(null);
 
   // La validación de la sesión es lo único que bloquea la pantalla inicial.
   // La descarga de campañas puede tardar mucho; se ejecuta después de abrir.
@@ -93,6 +94,7 @@ export default function App() {
 
   async function handleLogout() {
     if (syncLock.current) { setSyncMessage('Espera a que termine la sincronización antes de salir.'); return; }
+    if (countNavigationGuard.current && !countNavigationGuard.current.allowNavigation()) return;
     try {
       const pending = await getPendingInventorySummary();
       if (isSupabaseConfigured && pending.total > 0) {
@@ -115,6 +117,7 @@ export default function App() {
 
   async function handleSync() {
     if (!user || syncLock.current || !isSupabaseConfigured) return;
+    if (countNavigationGuard.current?.hasDraft()) { setSyncMessage('Guarda o descarta el borrador de conteo rápido antes de sincronizar.'); return; }
     if (!navigator.onLine) { setSyncMessage('Sin red. Los cambios permanecen en el dispositivo.'); return; }
     syncLock.current = true;
     setSyncBusy(true);
@@ -158,7 +161,7 @@ export default function App() {
     <Layout
       user={user}
       view={view}
-      setView={(next) => { setView(next); setCountTarget(null); }}
+      setView={(next) => { if (countNavigationGuard.current && !countNavigationGuard.current.allowNavigation()) return; setView(next); setCountTarget(null); }}
       onLogout={handleLogout}
       onSync={handleSync}
       syncBusy={syncBusy}
@@ -171,6 +174,7 @@ export default function App() {
       {view === 'count' && countTarget && (
         <CountPage
           user={user}
+          navigationGuard={countNavigationGuard}
           campaignId={countTarget.campaignId}
           locationId={countTarget.locationId}
           onBack={() => setView('counter')}
