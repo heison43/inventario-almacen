@@ -586,7 +586,24 @@ export async function listGroupCountsByCampaign(campaignId) {
 }
 
 export async function saveGroupCounts(rows, options = {}) {
-  return putMany('group_counts', rows, options);
+  // La revisión de servidor se conserva localmente y nunca forma parte del payload.
+  return putMany('group_counts', rows.map(row => row.sync_status === 'synced'
+    ? { ...row, _base_updated_at: row.updated_at } : row), options);
+}
+
+export async function acknowledgeGroupCount(sent, remote) {
+  const db = await getDB();
+  const tx = db.transaction('group_counts','readwrite');
+  const current = await tx.store.get(sent.id);
+  if (current?.sync_status === 'pending' && current._base_updated_at === sent._base_updated_at) {
+    if (samePendingRow(current,sent)) {
+      await tx.store.put({ ...current, updated_at:remote.updated_at, _base_updated_at:remote.updated_at, sync_status:'synced' });
+    } else {
+      // Una edición hecha durante el envío sigue pendiente, pero parte de la nueva revisión.
+      await tx.store.put({ ...current, _base_updated_at:remote.updated_at });
+    }
+  }
+  await tx.done;
 }
 
 export async function listPendingGroupCounts() {
@@ -625,6 +642,7 @@ export async function updateGroupCount(group, changes) {
     sync_status: 'pending',
     updated_at: now
   };
+  updated._base_updated_at = current?.sync_status === 'synced' ? (current._base_updated_at || current.updated_at) : current?._base_updated_at ?? null;
   updated.status = getStatusFromDifference(updated.physical_qty, group.system_qty);
   await store.put(updated);
   await tx.done;
