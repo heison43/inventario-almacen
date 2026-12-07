@@ -1,6 +1,6 @@
 import { ChevronDown, ChevronRight, ClipboardList, Plus, RefreshCw, X } from 'lucide-react';
-import { useEffect, useMemo, useState } from 'react';
-import { createDiscoveredLocation, listAppUsers, listCampaigns, listLocations, listLocationSyncStates } from '../lib/db.js';
+import { useEffect, useMemo, useRef, useState } from 'react';
+import { createDiscoveredLocation, listAppUsers, readCounterDashboardLocal } from '../lib/db.js';
 import { isSupabaseConfigured } from '../lib/supabaseClient.js';
 import { pullFromSupabase } from '../lib/remoteSync.js';
 import { statusLabel } from '../lib/utils.js';
@@ -15,6 +15,7 @@ function groupClass(group) {
 
 export default function CounterDashboard({ user, onOpenCount }) {
   const [campaigns, setCampaigns] = useState([]);
+  const refreshRequest=useRef(0);
   const [counters, setCounters] = useState([]);
   const savedFilters = (() => {
     try {
@@ -36,64 +37,52 @@ export default function CounterDashboard({ user, onOpenCount }) {
   const isAdmin = user?.role === 'admin';
 
   useEffect(() => {
-    localStorage.setItem(FILTER_STORAGE_KEY, JSON.stringify({ showOnlyAssigned, selectedGroup, selectedUser }));
-    // Operación rápida: al volver desde una ubicación o cambiar filtros, primero
-    // se pinta la información que ya está en IndexedDB. No se consulta Supabase
-    // automáticamente porque con campañas grandes eso hace lento el botón Volver.
-    refresh({ remote: false });
+    try { localStorage.setItem(FILTER_STORAGE_KEY, JSON.stringify({ showOnlyAssigned, selectedGroup, selectedUser })); } catch {}
   }, [showOnlyAssigned, selectedGroup, selectedUser]);
 
   useEffect(() => {
+    refresh({ remote: false });
     const handleSyncCompleted = () => refresh({ remote: false });
     window.addEventListener('inventario-sync-completed', handleSyncCompleted);
-    return () => window.removeEventListener('inventario-sync-completed', handleSyncCompleted);
-  }, [showOnlyAssigned, selectedGroup, selectedUser]);
+    return () => {
+      refreshRequest.current++;
+      window.removeEventListener('inventario-sync-completed', handleSyncCompleted);
+    };
+  }, [user?.id,user?.email,user?.role]);
 
   async function refresh({ remote = false } = {}) {
+    const request=++refreshRequest.current;
     setLoading(true);
-    let remoteMessage = '';
-
-    if (remote && isSupabaseConfigured) {
-      const pulled = await pullFromSupabase(user);
-      if (!pulled.ok) remoteMessage = `Aviso Supabase: ${pulled.message}`;
-      else remoteMessage = pulled.message || '';
+    let remoteMessage='';
+    try {
+      if (remote && isSupabaseConfigured && navigator.onLine) {
+        const pulled = await pullFromSupabase(user);
+        remoteMessage=pulled.ok?pulled.message:'Aviso Supabase: '+pulled.message;
+      }
+      const [rows,counterRows]=await Promise.all([
+        readCounterDashboardLocal(),
+        isAdmin?listAppUsers('contador',{seedDefaults:!isSupabaseConfigured}):Promise.resolve([])
+      ]);
+      if(request!==refreshRequest.current)return;
+      setCounters(counterRows);
+      setCampaigns(rows);
+      if(remoteMessage)setMessage(remoteMessage);
+    } catch(error) {
+      if(request===refreshRequest.current)setMessage('No se pudo consultar el tablero: '+error.message);
+    } finally {
+      if(request===refreshRequest.current)setLoading(false);
     }
-
-    const [rows, counterRows] = await Promise.all([
-      listCampaigns(),
-      isAdmin ? listAppUsers('contador', { seedDefaults: !isSupabaseConfigured }) : Promise.resolve([])
-    ]);
-
-    setCounters(counterRows);
-
-    const hydrated = await Promise.all(rows.map(async (campaign) => {
-      const locations = await listLocations(campaign.id);
-      const visibleLocations = locations.filter((location) => {
-        const groupOk = selectedGroup === 'todos' || (location.assigned_group || '') === selectedGroup;
-        if (!groupOk) return false;
-
-        if (isAdmin) {
-          return selectedUser === 'todos' || (location.assigned_to || '') === selectedUser;
-        }
-
-        const assignedOk = !showOnlyAssigned || !location.assigned_to || location.assigned_to === user.email;
-        return assignedOk;
-      });
-
-      const syncStates = await listLocationSyncStates(visibleLocations.map((location) => location.id));
-      return {
-        ...campaign,
-        locations: visibleLocations.map((location) => ({
-          ...location,
-          syncState: syncStates[location.id] || { pending: 0, synced: true, details: {} }
-        }))
-      };
-    }));
-
-    setCampaigns(hydrated.filter((campaign) => campaign.locations.length > 0));
-    if (remoteMessage) setMessage(remoteMessage);
-    setLoading(false);
   }
+
+  // Cambiar de grupo o contador solo filtra la copia en memoria, sin volver a leer IndexedDB.
+  const visibleCampaigns=useMemo(()=>campaigns.map(campaign=>({
+    ...campaign,
+    locations:campaign.locations.filter(location=>{
+      if(selectedGroup!=='todos'&&(location.assigned_group||'')!==selectedGroup)return false;
+      if(isAdmin)return selectedUser==='todos'||(location.assigned_to||'')===selectedUser;
+      return !showOnlyAssigned||!location.assigned_to||String(location.assigned_to).toLowerCase()===String(user.email||'').toLowerCase();
+    })
+  })).filter(campaign=>campaign.locations.length>0),[campaigns,selectedGroup,selectedUser,showOnlyAssigned,isAdmin,user.email]);
 
   function toggleCampaign(campaignId) {
     setCollapsedCampaigns((current) => ({ ...current, [campaignId]: !current[campaignId] }));
@@ -117,7 +106,6 @@ export default function CounterDashboard({ user, onOpenCount }) {
     setManualFormCampaignId('');
     if (selectedManualGroup && selectedManualGroup !== selectedGroup) {
       setSelectedGroup(selectedManualGroup);
-      return;
     }
     await refresh({ remote: false });
   }
@@ -167,7 +155,7 @@ export default function CounterDashboard({ user, onOpenCount }) {
       {message && <div className="info-box">{message}</div>}
 
       <div className="location-list">
-        {campaigns.map((campaign) => {
+        {visibleCampaigns.map((campaign) => {
           const collapsed = Boolean(collapsedCampaigns[campaign.id]);
           return (
             <div key={campaign.id} className="campaign-location-block collapsible-zone">
@@ -227,7 +215,7 @@ export default function CounterDashboard({ user, onOpenCount }) {
                       key={location.id}
                       className={`location-card ${groupClass(location.assigned_group)} status-${location.status} ${location.syncState?.synced ? 'sync-synced' : 'sync-pending'}`}
                       onClick={() => onOpenCount(campaign.id, location.id)}
-                      title={location.syncState?.synced ? 'Ubicación sincronizada' : `Pendiente por sincronizar: ${location.syncState?.pending || 1} cambio(s)`}
+                      title={location.syncState?.synced ? 'Estado sincronizado en esta copia local' : `Sin confirmación local: ${location.syncState?.pending || 0} cambio(s) pendientes`}
                     >
                       <ClipboardList size={20} />
                       <strong>{location.location}</strong>
@@ -244,7 +232,7 @@ export default function CounterDashboard({ user, onOpenCount }) {
             </div>
           );
         })}
-        {!campaigns.length && <div className="empty-state">No hay ubicaciones para mostrar con los filtros seleccionados.</div>}
+        {!visibleCampaigns.length && <div className="empty-state">No hay ubicaciones para mostrar con los filtros seleccionados.</div>}
       </div>
     </section>
   );

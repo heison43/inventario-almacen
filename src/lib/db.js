@@ -770,6 +770,34 @@ export async function pruneSyncedFoundItemsMissingFromRemote(remoteIds, { exclud
 }
 
 
+// Lectura consistente de las tablas ligeras, una vez por actualización del tablero.
+export async function readCounterDashboardLocal() {
+  const db = await getDB();
+  const tx = db.transaction(['campaigns','locations','group_counts','found_items','deleted_records'],'readonly');
+  const [campaigns,locations,pendingGroups,pendingFound,pendingDeletes] = await Promise.all([
+    tx.objectStore('campaigns').getAll(),
+    tx.objectStore('locations').getAll(),
+    tx.objectStore('group_counts').index('sync_status').getAll('pending'),
+    tx.objectStore('found_items').index('sync_status').getAll('pending'),
+    tx.objectStore('deleted_records').index('sync_status').getAll('pending')
+  ]);
+  await tx.done;
+  const pendingById = new Map();
+  for (const row of [...pendingGroups,...pendingFound,...pendingDeletes]) {
+    if(row.location_id) pendingById.set(row.location_id,(pendingById.get(row.location_id)||0)+1);
+  }
+  const byCampaign = new Map();
+  for (const location of locations) {
+    const pending = (pendingById.get(location.id)||0) + Number(location.sync_status==='pending');
+    const rows = byCampaign.get(location.campaign_id)||[];
+    rows.push({...location,syncState:{pending,synced:pending===0 && location.sync_status==='synced'}});
+    byCampaign.set(location.campaign_id,rows);
+  }
+  return campaigns.sort((a,b)=>String(b.created_at).localeCompare(String(a.created_at))).map(campaign=>({
+    ...campaign,locations:(byCampaign.get(campaign.id)||[]).sort((a,b)=>String(a.location).localeCompare(String(b.location)))
+  }));
+}
+
 export async function listLocationSyncStates(locationIds = []) {
   const ids = Array.from(new Set((locationIds || []).filter(Boolean)));
   if (!ids.length) return {};
