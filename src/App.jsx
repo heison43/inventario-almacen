@@ -102,7 +102,10 @@ export default function App() {
         return;
       }
       if (isSupabaseConfigured && !navigator.onLine) { setSyncMessage('Conecta el dispositivo para cerrar sesión de forma segura.'); return; }
-      if (isSupabaseConfigured) await signOut();
+      if (isSupabaseConfigured) {
+        const warning = await signOut();
+        if (warning) setSyncMessage('La sesión local se cerró, pero el servidor no confirmó la revocación: ' + warning.message);
+      }
     } catch (error) { setSyncMessage('No se pudo cerrar sesión: ' + error.message); return; }
     localStorage.removeItem(USER_KEY);
     setUser(null);

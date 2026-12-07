@@ -33,17 +33,18 @@ export async function getCurrentProfile() {
       await claimProfileFromInvitation();
       profile = await loadProfileByCurrentSession(session);
     } catch (claimError) {
-      await supabase.auth.signOut();
-      throw new Error('Tu correo no está autorizado para Inventario Almacén. Solicita al administrador que lo agregue en Usuarios.');
+      // No revocar todas las sesiones de la cuenta compartida ni asumir que
+      // un fallo de red equivale a una falta de autorización.
+      throw new Error('No se pudo comprobar la autorización del perfil: ' + claimError.message);
     }
   }
 
   if (!profile) {
-    await supabase.auth.signOut();
+    await supabase.auth.signOut({ scope: 'local' });
     throw new Error('No se pudo crear o cargar tu perfil autorizado.');
   }
   if (!profile.active) {
-    await supabase.auth.signOut();
+    await supabase.auth.signOut({ scope: 'local' });
     throw new Error('Tu usuario está inactivo. Solicita activación al administrador.');
   }
 
@@ -89,7 +90,8 @@ export async function signUpWithEmail(email, password) {
 }
 
 export async function signOut() {
-  if (isSupabaseConfigured) {
-    await supabase.auth.signOut();
-  }
+  if (!isSupabaseConfigured) return null;
+  // La cuenta general puede estar abierta en varios equipos de conteo.
+  const { error } = await supabase.auth.signOut({ scope: 'local' });
+  return error || null;
 }

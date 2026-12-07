@@ -17,3 +17,11 @@ Sesión offline controlada, aislamiento de almacenamiento por identidad, cola tr
 
 ## Lector QR (segunda entrega)
 Se interpreta el formato de etiqueta WMS separado por comas: código, ubicación, lote y dos campos auxiliares sin significado confirmado. El lector jsQR se empaqueta con la aplicación, sin servicio externo; requiere cámara autorizada y contexto seguro. Búsqueda exacta en la ubicación activa, advertencias de ubicación/lote, entrada manual y preparación explícita de encontrados. Nunca incrementa ni guarda cantidades por escanear. Filtros rápidos de conteo. Validar formatos alternativos de etiquetas y el funcionamiento de cámara en PWA instalada antes de producción.
+
+
+## Entrega: integridad y centro de sincronización
+- Las escrituras remotas por lotes comprueban los IDs devueltos antes de confirmar los cambios; las ubicaciones ordinarias se actualizan después de enviar los conteos. Sigue pendiente el cierre atómico en servidor y el control de concurrencia entre dispositivos.
+- La importación de campañas guarda cabecera, ubicaciones, snapshot y conteos iniciales en una única transacción IndexedDB; una descarga remota conserva los registros locales pendientes. La publicación remota todavía usa varias operaciones y necesita un mecanismo transaccional y recuperación de importaciones interrumpidas.
+- El centro de sincronización muestra pendientes locales por tipo y ubicación; permite exportar una copia JSON de los almacenes operativos (sin credenciales) y solicitar almacenamiento persistente al navegador. El archivo es información interna: conservarlo en un destino autorizado. La restauración automática no está habilitada.
+- El botón Salir comprueba los pendientes locales y utiliza cierre de sesión local de Supabase para no invalidar las sesiones de los demás equipos que usan la cuenta general.
+- No se habilita todavía la reapertura offline tras cerrar completamente la aplicación: antes se debe aislar la información local por identidad y definir una sesión offline limitada y validada. Las pruebas de compilación, conexión, recuperación y concurrencia siguen pendientes.
