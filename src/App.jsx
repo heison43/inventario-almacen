@@ -175,6 +175,7 @@ export default function App() {
       {view === 'counter' && <CounterDashboard user={user} onOpenCount={openCount} />}
       {view === 'count' && countTarget && (
         <CountPage
+          key={countTarget.campaignId+':'+countTarget.locationId}
           user={user}
           navigationGuard={countNavigationGuard}
           campaignId={countTarget.campaignId}

@@ -771,6 +771,23 @@ export async function pruneSyncedFoundItemsMissingFromRemote(remoteIds, { exclud
 
 
 // Lectura consistente de las tablas ligeras, una vez por actualización del tablero.
+export async function readLocationCountBundle(campaignId,locationId) {
+  const db=await getDB();
+  const tx=db.transaction(['campaigns','locations','snapshot','group_counts','found_items'],'readonly');
+  const [campaign,location,snapshot,counts,found]=await Promise.all([
+    tx.objectStore('campaigns').get(campaignId),
+    tx.objectStore('locations').get(locationId),
+    tx.objectStore('snapshot').index('location_id').getAll(locationId),
+    tx.objectStore('group_counts').index('location_id').getAll(locationId),
+    tx.objectStore('found_items').index('location_id').getAll(locationId)
+  ]);
+  await tx.done;
+  if(!campaign||!location||location.campaign_id!==campaign.id)throw new Error('La campaña o ubicación no está disponible en este dispositivo.');
+  const belongs=row=>row.campaign_id===campaignId&&row.location_id===locationId&&String(row.location||'').trim()===String(location.location||'').trim();
+  if([...snapshot,...counts,...found].some(row=>!belongs(row)))throw new Error('La base local contiene registros inconsistentes. Revisa la sincronización.');
+  return {campaign,location,snapshot,counts,found};
+}
+
 export async function readCounterDashboardLocal() {
   const db = await getDB();
   const tx = db.transaction(['campaigns','locations','group_counts','found_items','deleted_records'],'readonly');

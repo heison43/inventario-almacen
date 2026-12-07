@@ -7,12 +7,8 @@ import { matchMaterialQr } from '../lib/materialQr.js';
 import { lookupMaterialSuggestions } from '../lib/materialSuggestions.js';
 import {
   buildGroupCountId,
-  getCampaign,
-  getLocation,
+  readLocationCountBundle,
   deleteFoundItem,
-  listFoundItemsByLocation,
-  listGroupCountsByLocation,
-  listSnapshotByLocation,
   saveFoundItem,
   patchFoundItem,
   updateGroupCount,
@@ -120,6 +116,9 @@ function groupSnapshotRows(snapshots, groupCounts, foundItems) {
 export default function CountPage({ user, campaignId, locationId, onBack, navigationGuard }) {
   const [campaign, setCampaign] = useState(null);
   const [location, setLocation] = useState(null);
+  const [loadingLocation,setLoadingLocation]=useState(true);
+  const [loadError,setLoadError]=useState('');
+  const loadRequest=useRef(0);
   const [snapshotRows, setSnapshotRows] = useState([]);
   const [groupCounts, setGroupCounts] = useState([]);
   const [foundItems, setFoundItems] = useState([]);
@@ -172,64 +171,36 @@ export default function CountPage({ user, campaignId, locationId, onBack, naviga
     comment: ''
   });
 
-  useEffect(() => { setScannerOpen(false); setScannedLabel(null); setQuery(''); setCountFilter('todos'); load(); }, [campaignId, locationId]);
+  useEffect(() => {
+    setScannerOpen(false);setScannedLabel(null);setQuery('');setCountFilter('todos');load();
+    return()=>{loadRequest.current++;};
+  },[campaignId,locationId]);
 
   async function load() {
-    // Limpiamos temporalmente la tabla para evitar que se vea información de una
-    // ubicación anterior mientras carga la ubicación actual.
-    setSnapshotRows([]);
-    setGroupCounts([]);
-    setFoundItems([]);
-
-    const [campaignRow, locationRow] = await Promise.all([
-      getCampaign(campaignId),
-      getLocation(locationId)
-    ]);
-
-    setCampaign(campaignRow);
-    setLocation(locationRow);
-
-    // Abrir desde IndexedDB. Consultar red solo si falta la base.
-    let [snapshots, counts, found] = await Promise.all([
-      listSnapshotByLocation(locationId),
-      listGroupCountsByLocation(locationId),
-      listFoundItemsByLocation(locationId)
-    ]);
-
-    const discovered = locationRow?.created_from_physical || String(locationId).startsWith('loc_found_');
-    if (!snapshots.length && !discovered && isSupabaseConfigured && navigator.onLine) {
-      const pulled = await pullLocationFromSupabase(locationId);
-      if (!pulled.ok) setMessage(`Aviso Supabase: ${pulled.message}. Se muestran datos locales disponibles.`);
-      else [snapshots, counts, found] = await Promise.all([
-        listSnapshotByLocation(locationId), listGroupCountsByLocation(locationId), listFoundItemsByLocation(locationId)
-      ]);
-    }
-
-    // Filtro defensivo: aunque el navegador tenga datos locales viejos o mezclados,
-    // la pantalla solo muestra registros de esta campaña y esta ubicación.
-    const exactLocation = String(locationRow?.location || '').trim();
-    const exactSnapshots = snapshots.filter((row) =>
-      row.campaign_id === campaignId &&
-      row.location_id === locationId &&
-      (!exactLocation || String(row.location || '').trim() === exactLocation)
-    );
-    const exactCounts = counts.filter((row) =>
-      row.campaign_id === campaignId &&
-      row.location_id === locationId &&
-      (!exactLocation || String(row.location || '').trim() === exactLocation)
-    );
-    const exactFound = found.filter((row) =>
-      row.campaign_id === campaignId &&
-      row.location_id === locationId &&
-      (!exactLocation || String(row.location || '').trim() === exactLocation)
-    );
-
-    setSnapshotRows(exactSnapshots);
-    setGroupCounts(exactCounts);
-    setFoundItems(exactFound);
-
-    if (locationRow?.status === 'pendiente' || locationRow?.status === 'asignada') {
-      await updateLocation(locationId, { status: 'en_conteo' });
+    const request=++loadRequest.current;
+    setLoadingLocation(true);setLoadError('');
+    try {
+      let data=await readLocationCountBundle(campaignId,locationId);
+      if(request!==loadRequest.current)return;
+      const discovered=data.location.created_from_physical||String(locationId).startsWith('loc_found_');
+      if(!data.snapshot.length&&!discovered&&isSupabaseConfigured&&navigator.onLine){
+        const pulled=await pullLocationFromSupabase(locationId);
+        if(request!==loadRequest.current)return;
+        if(!pulled.ok)throw new Error('No se pudo descargar la base: '+pulled.message);
+        data=await readLocationCountBundle(campaignId,locationId);
+      }
+      if(request!==loadRequest.current)return;
+      if(!data.snapshot.length&&!discovered)throw new Error('La base de esta ubicación no está descargada. Conecta el equipo y sincroniza antes de contar.');
+      if(data.location.status==='pendiente'||data.location.status==='asignada'){
+        const updated=await updateLocation(locationId,{status:'en_conteo'});
+        if(updated)data.location=updated;
+      }
+      if(request!==loadRequest.current)return;
+      setCampaign(data.campaign);setLocation(data.location);setSnapshotRows(data.snapshot);setGroupCounts(data.counts);setFoundItems(data.found);
+    }catch(error){
+      if(request===loadRequest.current)setLoadError(error.message);
+    }finally{
+      if(request===loadRequest.current)setLoadingLocation(false);
     }
   }
 
@@ -343,7 +314,7 @@ export default function CountPage({ user, campaignId, locationId, onBack, naviga
 
   async function addFoundItem(event) {
     event.preventDefault();
-    if (closed) return;
+    if (closed || loadingLocation) return;
     if (!foundForm.material_code.trim() || foundForm.physical_qty === '') {
       setMessage('Para agregar un código nuevo debes ingresar mínimo código y cantidad física.');
       return;
@@ -357,7 +328,7 @@ export default function CountPage({ user, campaignId, locationId, onBack, naviga
     } catch (error) { setMessage(error.message); return; }
 
     try {
-    await saveFoundItem({
+    const saved = await saveFoundItem({
       campaign_id: campaignId,
       location_id: locationId,
       warehouse: location.warehouse,
@@ -374,12 +345,12 @@ export default function CountPage({ user, campaignId, locationId, onBack, naviga
       comment: foundForm.comment.trim(),
       registered_by: user.email
     });
+    setFoundItems(rows=>rows.some(row=>row.id===saved.id)?rows.map(row=>row.id===saved.id?saved:row):[...rows,saved]);
 
     } catch (error) { setMessage('No se guardó el material: ' + error.message); return; }
     setFoundForm({ material_code: '', material_name: '', material_name_cn: '', unit: '', batch: '', physical_qty: '', material_condition: 'buen_estado', condition_qty: '', comment: '' });
     setShowFoundForm(false);
     setMessage('Código nuevo agregado con cantidad sistema 0. Quedará como encontrado físico en conciliación.');
-    await load();
   }
 
 
@@ -437,7 +408,11 @@ export default function CountPage({ user, campaignId, locationId, onBack, naviga
     exportLocalBackup(rows, `respaldo-${location?.location || 'ubicacion'}.xlsx`);
   }
 
-  if (!campaign || !location) return <div className="panel-card">Cargando conteo...</div>;
+  if (loadingLocation) return <div className="panel-card" role="status">Cargando base local de la ubicación...</div>;
+  if (loadError || !campaign || !location) return <div className="panel-card">
+    <p role="alert">{loadError||'No se encontró la ubicación.'}</p>
+    <div className="button-row"><button type="button" className="secondary-button" onClick={onBack}>Volver</button><button type="button" className="primary-button" onClick={load}>Reintentar</button></div>
+  </div>;
 
   return (
     <section className="panel-card wide-card count-page">
