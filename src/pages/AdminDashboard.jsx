@@ -401,7 +401,7 @@ export default function AdminDashboard({ user, onOpenReconciliation }) {
               <div className="metrics-row">
                 <span><strong>{campaign.locations.length}</strong> ubicaciones</span>
                 <span><strong>{campaign.locations.filter((location) => location.assigned_to).length}</strong> asignadas</span>
-                <span><strong>{new Date(campaign.cut_date || campaign.created_at).toLocaleString('es-CO',{timeZone:'America/Bogota'})}</strong> corte</span>
+                <span><strong>{new Date(campaign.cut_date || campaign.created_at).toLocaleString('es-CO',{timeZone:'America/Bogota'})}</strong> fecha de corte</span>
               </div>
 
               <details className="assignment-panel">

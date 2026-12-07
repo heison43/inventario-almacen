@@ -55,7 +55,7 @@ export default function InventoryControlPage({onOpenReconciliation}){
   <h3>Campañas por zona</h3>
   {visible.map(r=><details key={r.campaign.id} className="assignment-panel">
    <summary>{r.campaign.name} · {r.campaign.warehouse} · {r.campaign.zone} · {r.closed}/{r.rows.length} finalizadas</summary>
-   <p>Corte WMS registrado: {new Date(r.campaign.cut_date||r.campaign.created_at).toLocaleString('es-CO',{timeZone:'America/Bogota'})}</p>
+   <p>Fecha de corte registrada: {new Date(r.campaign.cut_date||r.campaign.created_at).toLocaleString('es-CO',{timeZone:'America/Bogota'})}</p>
    <p>Confirmados: {r.confirmed}/{r.expected} · Candidatas a revisión de cierre: {r.reviewReady}/{r.rows.length}</p>
    <button type="button" className="secondary-button" onClick={()=>onOpenReconciliation(r.campaign.id)}>Ver conciliación</button>
    <div className="table-wrap"><table><thead><tr><th>Ubicación</th><th>Grupo</th><th>Conteo</th><th>Confirmados</th><th>Estado observado</th></tr></thead><tbody>{r.rows.map(row=><tr key={row.id}><td>{row.location}</td><td>{row.assigned_group||'Sin grupo'}</td><td>{row.counted}/{row.expected}</td><td>{row.confirmed}/{row.expected}</td><td>{!row.baseAvailable?'Sin base':row.reviewReady?'Candidata a revisión':row.closed?'Finalizada, revisar sincronización':row.status}</td></tr>)}</tbody></table></div>
