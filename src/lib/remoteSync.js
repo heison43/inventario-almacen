@@ -4,6 +4,7 @@ import {
   listPendingGroupCounts,
   listPendingLocations,
   acknowledgeSyncedRows,
+  acknowledgeGroupCount,
   clearDeletedRecords,
   replaceAppUsers,
   saveAuthorizedUsers,
@@ -19,6 +20,7 @@ import {
 } from './db.js';
 import { isSupabaseConfigured, supabase } from './supabaseClient.js';
 import { syncReviewPendingChanges } from './reviewService.js';
+import { decideCountWrite, sameCountPayload } from './countConflict.js';
 
 const PAGE_SIZE = 1000;
 const IN_FILTER_CHUNK = 120;
@@ -76,6 +78,66 @@ async function upsertInChunks(table, rows, options = {}) {
     total += chunk.length;
   }
   return total;
+}
+
+// Envía conteos nuevos sin sustituir registros existentes. Las correcciones
+// solo pueden modificar la revisión exacta sobre la que se hizo el conteo.
+async function pushGroupCountsSafely(pending, user) {
+  const conflicts = [];
+  let confirmed = 0;
+  for (const chunk of chunkRows(pending, 100)) {
+    const payloadById = new Map(chunk.map(sent => {
+      const { sync_status, created_at, _base_updated_at, ...row } = sent;
+      return [sent.id, { ...row, counted_by: row.counted_by || user?.email || '', updated_at: row.updated_at || new Date().toISOString() }];
+    }));
+    const { data, error } = await supabase.from('group_counts').select('*').in('id', chunk.map(row => row.id));
+    if (error) throw new Error('group_counts: ' + error.message);
+    const remoteById = new Map((data || []).map(row => [row.id,row]));
+    const inserts = [];
+    async function confirm(sent, remote) {
+      if (!remote?.updated_at) throw new Error('Conteo recibido sin revisión verificable.');
+      await acknowledgeGroupCount(sent, remote);
+      confirmed += 1;
+    }
+    for (const sent of chunk) {
+      const payload = payloadById.get(sent.id);
+      const remote = remoteById.get(sent.id);
+      const decision = decideCountWrite({ ...payload, _base_updated_at: sent._base_updated_at }, remote);
+      if (decision === 'confirmed') { await confirm(sent, remote); continue; }
+      if (decision === 'insert') { inserts.push(sent); continue; }
+      if (decision === 'conflict') { conflicts.push(sent); continue; }
+      // El nuevo timestamp debe diferir del anterior incluso con reloj desajustado.
+      const nextTime = new Date(Math.max(Date.now(), Date.parse(remote.updated_at) + 1)).toISOString();
+      const { id, ...patch } = payload;
+      const updated = await supabase.from('group_counts').update({ ...patch, updated_at: nextTime })
+        .eq('id', id).eq('updated_at', remote.updated_at).select('*').maybeSingle();
+      if (updated.error) throw new Error('group_counts: ' + updated.error.message);
+      if (!updated.data || !sameCountPayload(payload,updated.data)) { conflicts.push(sent); continue; }
+      await confirm(sent, updated.data);
+    }
+    if (inserts.length) {
+      const inserted = await supabase.from('group_counts')
+        .upsert(inserts.map(sent => payloadById.get(sent.id)), { onConflict:'id', ignoreDuplicates:true }).select('*');
+      if (inserted.error) throw new Error('group_counts: ' + inserted.error.message);
+      const returned = new Map((inserted.data || []).map(row => [row.id,row]));
+      const missing = inserts.filter(sent => !returned.has(sent.id));
+      if (missing.length) {
+        const lookup = await supabase.from('group_counts').select('*').in('id',missing.map(sent=>sent.id));
+        if (lookup.error) throw new Error('group_counts: ' + lookup.error.message);
+        for (const row of lookup.data || []) returned.set(row.id,row);
+      }
+      for (const sent of inserts) {
+        const remote = returned.get(sent.id);
+        if (!sameCountPayload(payloadById.get(sent.id),remote)) { conflicts.push(sent); continue; }
+        await confirm(sent, remote);
+      }
+    }
+  }
+  if (conflicts.length) {
+    const examples = conflicts.slice(0,5).map(row=>row.material_code + ' (' + row.location + ')').join(', ');
+    throw new Error('Conflicto de conteo: ' + conflicts.length + ' registro(s) conservados localmente sin sobrescribir el servidor. Revisar con el supervisor: ' + examples + '. No se publicaron cierres en este envío.');
+  }
+  return confirmed;
 }
 
 async function selectAll(table, columns = '*', applyFilters) {
@@ -161,12 +223,6 @@ async function performPendingSync(user) {
       listPendingDeletedRecords()
     ]);
 
-    const groupPayload = pendingGroups.map(({ sync_status, created_at, ...row }) => ({
-      ...row,
-      counted_by: row.counted_by || user?.email || '',
-      updated_at: row.updated_at || new Date().toISOString()
-    }));
-
     const foundPayload = pendingFound.map(({ sync_status, ...row }) => ({
       ...row,
       registered_by: row.registered_by || user?.email || '',
@@ -192,7 +248,7 @@ async function performPendingSync(user) {
       const { error } = await supabase.from('campaign_locations').upsert(initial, { onConflict: 'id', ignoreDuplicates: true });
       if (error) throw new Error('campaign_locations: ' + error.message);
     }
-    const syncedGroups = await upsertInChunks('group_counts', groupPayload, { onConflict: 'id' });
+    const syncedGroups = await pushGroupCountsSafely(pendingGroups, user);
     const syncedFound = await upsertInChunks('found_items', foundPayload, { onConflict: 'id' });
     const deletedFound = await deleteInChunks('found_items', foundDeleteIds);
     // Publicar el estado de ubicaciones ordinarias después de sus conteos.
@@ -201,7 +257,6 @@ async function performPendingSync(user) {
     const syncedLocations = updatedManualLocations + updatedRegularLocations;
 
     await acknowledgeSyncedRows('locations', pendingLocations);
-    await acknowledgeSyncedRows('group_counts', pendingGroups);
     await acknowledgeSyncedRows('found_items', pendingFound);
     await clearDeletedRecords(pendingDeletes.filter((row) => row.table === 'found_items' && row.record_id).map((row) => row.id));
 

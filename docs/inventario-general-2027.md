@@ -34,3 +34,10 @@ Se interpreta el formato de etiqueta WMS separado por comas: código, ubicación
 - Ediciones parciales de campos dentro de transacciones evitan sobrescribir observaciones o cantidades por usar una copia antigua de la interfaz. Web Locks serializa los envíos de pestañas del mismo origen en navegadores compatibles, sin resolver concurrencia de dispositivos diferentes.
 - Las ubicaciones descubiertas se crean como en conteo y su estado final se publica después de subir sus conteos. El cierre remoto aún no es una transacción de servidor.
 - Pendientes: aislamiento por identidad antes de habilitar sesión offline tras reinicio, control de versiones y conflictos entre dispositivos, migraciones y pruebas de servidor, auditoría de reaperturas, restauración de respaldo, pruebas integrales. No liberar zonas en WMS basándose exclusivamente en una marca local.
+
+
+## Entrega: concurrencia optimista de conteos agrupados
+- Al descargar un conteo se conserva localmente la revisión `updated_at` de Supabase. El envío de nuevos conteos usa inserción sin sobrescritura; las correcciones usan actualización condicional por ID y revisión, y los reintentos reconocen contenido equivalente.
+- Si otro dispositivo modificó la revisión o ya registró un contenido distinto, se conserva el conteo local pendiente y se detiene la publicación de cierres de ese envío. El mensaje indica códigos y ubicaciones para intervención del supervisor. No se resuelven conflictos automáticamente ni se descarta información.
+- Los registros pendientes antiguos que carecen de revisión base se consideran conflicto si existe contenido remoto distinto. Esta protección corresponde a `group_counts`; encontrados, asignaciones, cierres y reconteos aún requieren control de concurrencia equivalente y reglas definitivas de servidor. No constituye un bloqueo distribuido completo y no protege frente a clientes antiguos que escriben sin condición.
+- No requiere migración en esta etapa. Verificar en un entorno de prueba el comportamiento con RLS, dos dispositivos, reintentos tras pérdida de red y volumen de datos. Las pruebas unitarias puras no sustituyen estas pruebas.
