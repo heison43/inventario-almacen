@@ -1,6 +1,7 @@
 import * as XLSX from 'xlsx';
 import { buildSnapshotKey, deriveZoneFromLocation, normalizeText, toNumber, uid } from './utils.js';
 import { saveCampaignBundleLocal } from './db.js';
+import { parseInventoryQuantity, snapshotIdentity } from './importIntegrity.js';
 
 export const REQUIRED_FIELDS = [
   { key: 'material_code', label: 'Codigo de material', required: true, visible: true, help: 'Columna real de la plantilla: Codigo de material.' },
@@ -215,20 +216,26 @@ export async function createCampaignFromRows({
   const locationMap = new Map();
   const snapshotMap = new Map();
 
-  for (const row of rows) {
+  let excludedRows = 0;
+  let includedRows = 0;
+  for (const [index,row] of rows.entries()) {
+    const rowNumber=index+1;
     const location = String(value(row, mapping.location) || '').trim().toUpperCase();
     const warehouse = String(value(row, mapping.warehouse) || defaultWarehouse || '').trim();
     const zone = deriveZoneFromLocation(location, defaultZone || campaignZone);
     const selectedZone = deriveZoneFromLocation(defaultZone || campaignZone || '', campaignZone);
-    if (filterByDefaultZone && selectedZone && zone !== selectedZone) continue;
+    if (!location) throw new Error('Registro '+rowNumber+': ubicación vacía. Corrige el archivo antes de importar.');
+    if (filterByDefaultZone && selectedZone && zone !== selectedZone) { excludedRows++; continue; }
     const materialCode = String(value(row, mapping.material_code) || '').trim();
     const materialName = String(value(row, mapping.material_name) || '').trim();
     const materialNameCn = String(value(row, mapping.material_name_cn) || '').trim();
     const batch = String(value(row, mapping.batch) || 'S/L').trim() || 'S/L';
     const unit = String(value(row, mapping.unit) || '').trim();
-    const systemQty = toNumber(value(row, mapping.system_qty));
-
-    if (!location || !materialCode) continue;
+    if (!materialCode) throw new Error('Registro '+rowNumber+': código de material vacío.');
+    let systemQty;
+    try { systemQty = parseInventoryQuantity(value(row,mapping.system_qty)); }
+    catch(error) { throw new Error('Registro '+rowNumber+' ('+materialCode+'): '+error.message); }
+    includedRows++;
 
     const locationKey = [campaignId, warehouse, zone, location].join('::');
     if (!locationMap.has(locationKey)) {
@@ -256,7 +263,7 @@ export async function createCampaignFromRows({
       material_code: materialCode,
       batch
     };
-    const snapshotKey = buildSnapshotKey(keyPayload);
+    const snapshotKey = snapshotIdentity(buildSnapshotKey(keyPayload),unit);
     const previous = snapshotMap.get(snapshotKey);
 
     if (previous) {
@@ -301,5 +308,5 @@ export async function createCampaignFromRows({
   campaign.zone = zones.length === 1 ? zones[0] : (campaignZone || 'varias');
 
   const bundle = await saveCampaignBundleLocal({ campaign, locations, snapshotItems });
-  return { ...bundle, zones };
+  return { ...bundle, zones, includedRows, excludedRows };
 }

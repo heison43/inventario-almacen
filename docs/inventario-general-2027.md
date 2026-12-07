@@ -75,3 +75,8 @@ Se interpreta el formato de etiqueta WMS separado por comas: código, ubicación
 
 ## Entrega: sugerencias de catálogo para materiales encontrados
 - Desde el formulario de encontrados, incluidos los preparados por QR, se puede buscar el código exacto en campañas descargadas y archivos locales SAP/WMS del perfil actual. Se muestran alternativas distintas de descripción, chino y UM con su fuente; solo se completan campos vacíos tras selección explícita. No se copian cantidades, lotes ni ubicaciones. Sin coincidencias se conserva el ingreso manual. No implica acceso directo a WMS.
+
+
+## Entrega: integridad de importación
+- La importación valida cantidades de sistema y no convierte texto inválido o celdas vacías en cero. Las celdas numéricas Excel se conservan; texto con un separador se interpreta como decimal, y se admite agrupación colombiana con coma decimal. Para evitar ambigüedad de miles, usar celdas numéricas Excel. Los negativos de sistema se conservan como datos del archivo, no como conteos físicos.
+- Rechaza ubicaciones vacías y códigos vacíos dentro de la zona seleccionada antes de guardar la campaña. Informa registros incluidos y excluidos por filtro; la numeración identifica registros de datos, no filas físicas Excel. La clave de snapshot de campañas nuevas incluye UM, evitando combinar unidades distintas del mismo código y lote. No modifica campañas anteriores. Validar compatibilidad de IDs con migraciones y exportaciones en pruebas integrales.
