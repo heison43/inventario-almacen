@@ -1,5 +1,7 @@
 import { ArrowLeft, CheckCircle2, ChevronDown, ChevronRight, Download, Plus, Search, Trash2, X } from 'lucide-react';
 import { Fragment, useEffect, useMemo, useState } from 'react';
+import MaterialQrScanner from '../components/MaterialQrScanner.jsx';
+import { matchMaterialQr } from '../lib/materialQr.js';
 import {
   buildGroupCountId,
   getCampaign,
@@ -117,6 +119,9 @@ export default function CountPage({ user, campaignId, locationId, onBack }) {
   const [groupCounts, setGroupCounts] = useState([]);
   const [foundItems, setFoundItems] = useState([]);
   const [query, setQuery] = useState('');
+  const [scannerOpen, setScannerOpen] = useState(false);
+  const [scannedLabel, setScannedLabel] = useState(null);
+  const [countFilter, setCountFilter] = useState('todos');
   const [message, setMessage] = useState('');
   const [showFoundForm, setShowFoundForm] = useState(false);
   const [expanded, setExpanded] = useState({});
@@ -133,7 +138,7 @@ export default function CountPage({ user, campaignId, locationId, onBack }) {
     comment: ''
   });
 
-  useEffect(() => { load(); }, [campaignId, locationId]);
+  useEffect(() => { setScannerOpen(false); setScannedLabel(null); setQuery(''); setCountFilter('todos'); load(); }, [campaignId, locationId]);
 
   async function load() {
     // Limpiamos temporalmente la tabla para evitar que se vea información de una
@@ -196,16 +201,47 @@ export default function CountPage({ user, campaignId, locationId, onBack }) {
 
   const groupedRows = useMemo(() => groupSnapshotRows(snapshotRows, groupCounts, foundItems), [snapshotRows, groupCounts, foundItems]);
 
+  const scanResult = useMemo(() => scannedLabel ? matchMaterialQr(scannedLabel, location?.location, groupedRows) : null, [scannedLabel, location, groupedRows]);
+
   const filtered = useMemo(() => {
     const q = query.trim().toLowerCase();
-    if (!q) return groupedRows;
-    return groupedRows.filter((item) =>
-      [item.material_code, item.material_name, item.material_name_cn, item.unit, item.location, item.count?.comment, ...item.lots.map((lot) => lot.batch)]
-        .join(' ')
-        .toLowerCase()
-        .includes(q)
-    );
-  }, [groupedRows, query]);
+    return groupedRows.filter((item) => {
+      if (scannedLabel) return String(item.material_code).trim() === scannedLabel.materialCode;
+      const status = item.is_found ? 'encontrado' : getStatusFromDifference(item.count?.physical_qty, item.system_qty);
+      if (countFilter === 'pendientes' && status !== 'pendiente') return false;
+      if (countFilter === 'contados' && status === 'pendiente') return false;
+      if (countFilter === 'diferencias' && !['faltante', 'sobrante', 'encontrado'].includes(status)) return false;
+      if (countFilter === 'novedades' && (!item.count || ((item.count.material_condition || 'buen_estado') === 'buen_estado' && !item.count.comment))) return false;
+      return !q || [item.material_code, item.material_name, item.material_name_cn, item.unit, item.location, item.count?.comment, ...item.lots.map((lot) => lot.batch)]
+        .join(' ').toLowerCase().includes(q);
+    });
+  }, [groupedRows, query, scannedLabel, countFilter]);
+
+  function handleQrRead(label) {
+    setScannerOpen(false);
+    setShowFoundForm(false);
+    setScannedLabel(label);
+    setQuery(label.materialCode);
+    setCountFilter('todos');
+    const result = matchMaterialQr(label, location?.location, groupedRows);
+    setSelectedRowId(result.matches.length === 1 ? result.matches[0].id : '');
+  }
+
+  function prepareFoundFromQr() {
+    if (!scannedLabel || scanResult?.matches.length) return;
+    setFoundForm({
+      material_code: scannedLabel.materialCode,
+      material_name: '',
+      material_name_cn: '',
+      unit: '',
+      batch: scannedLabel.batch,
+      physical_qty: '',
+      material_condition: 'buen_estado',
+      condition_qty: '',
+      comment: scannedLabel.location && scanResult?.locationMismatch ? 'Ubicación indicada en etiqueta: ' + scannedLabel.location : ''
+    });
+    setShowFoundForm(true);
+  }
 
   const stats = useMemo(() => {
     return groupedRows.reduce((acc, item) => {
@@ -378,8 +414,40 @@ export default function CountPage({ user, campaignId, locationId, onBack }) {
 
       <div className="search-box">
         <Search size={18} />
-        <input placeholder="Buscar por código, nombre, UM, lote o comentario..." value={query} onChange={(e) => setQuery(e.target.value)} />
+        <input placeholder="Buscar por código, nombre, UM, lote o comentario..." value={query} onChange={(e) => { setScannedLabel(null); setQuery(e.target.value); }} />
       </div>
+
+      <div className="button-row" style={{ flexWrap: 'wrap', marginBlock: 12 }}>
+        <button type="button" className="primary-button" onClick={() => setScannerOpen(true)}>Escanear QR</button>
+        <label>Mostrar
+          <select value={countFilter} onChange={e => { setScannedLabel(null); setQuery(''); setCountFilter(e.target.value); }}>
+            <option value="todos">Todos los materiales</option>
+            <option value="pendientes">Pendientes</option>
+            <option value="contados">Contados</option>
+            <option value="diferencias">Diferencias</option>
+            <option value="novedades">Novedades físicas</option>
+          </select>
+        </label>
+        <span aria-live="polite">{filtered.length} materiales visibles</span>
+      </div>
+
+      {scannerOpen && <MaterialQrScanner onRead={handleQrRead} onClose={() => setScannerOpen(false)} />}
+
+      {scannedLabel && scanResult && (
+        <div className="info-box" role="status">
+          <strong>Material escaneado: {scannedLabel.materialCode}</strong>
+          {scannedLabel.batch && <p>Lote de etiqueta: {scannedLabel.batch}</p>}
+          {scanResult.locationMismatch && <p>Atención: la etiqueta indica {scannedLabel.location}, pero estás contando {location.location}. Verifica la ubicación física antes de registrar.</p>}
+          {scanResult.batchMismatch && <p>El lote de la etiqueta no aparece en las líneas disponibles de este código. Verifica el lote; el conteo actual sigue agrupado por código y UM.</p>}
+          {scanResult.matches.length > 1 && <p>Hay varias líneas para este código. Selecciona la correspondiente y verifica unidad o lote.</p>}
+          {scanResult.matches.some(item => item.count?.physical_qty != null) && <p>Este código ya tiene cantidad registrada en al menos una línea. Verifica antes de modificarla.</p>}
+          {!scanResult.matches.length && <p>El código no aparece en la base local de esta ubicación. Confirma que la base esté descargada antes de registrarlo como encontrado.</p>}
+          <div className="button-row">
+            {!scanResult.matches.length && (snapshotRows.length > 0 || String(locationId).startsWith('loc_found_')) && <button type="button" className="secondary-button" onClick={prepareFoundFromQr}>Preparar material encontrado</button>}
+            <button type="button" className="secondary-button" onClick={() => { setScannedLabel(null); setQuery(''); }}>Limpiar escaneo</button>
+          </div>
+        </div>
+      )}
 
       {showFoundForm && (
         <form className="found-form" onSubmit={addFoundItem}>

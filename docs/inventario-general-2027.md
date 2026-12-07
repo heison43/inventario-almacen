@@ -13,3 +13,7 @@ Protección de cambios pendientes y confirmación condicional, apertura local, v
 
 ## Pendientes críticos
 Sesión offline controlada, aislamiento de almacenamiento por identidad, cola transaccional con idempotencia y conflictos entre dispositivos, cierre verificado en servidor, publicación atómica de campañas, recuperación de importaciones parciales, caché segura, centro de sincronización, respaldo restaurable, historial y RLS. Luego modo rápido, escaneo, autocompletado, tablero, reconteo y evidencias. Probar regresión de picking y consulta SAP/WMS. No fusionar a main ni aplicar migraciones a producción sin validar.
+
+
+## Lector QR (segunda entrega)
+Se interpreta el formato de etiqueta WMS separado por comas: código, ubicación, lote y dos campos auxiliares sin significado confirmado. El lector jsQR se empaqueta con la aplicación, sin servicio externo; requiere cámara autorizada y contexto seguro. Búsqueda exacta en la ubicación activa, advertencias de ubicación/lote, entrada manual y preparación explícita de encontrados. Nunca incrementa ni guarda cantidades por escanear. Filtros rápidos de conteo. Validar formatos alternativos de etiquetas y el funcionamiento de cámara en PWA instalada antes de producción.
