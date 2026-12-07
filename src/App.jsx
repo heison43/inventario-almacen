@@ -12,6 +12,7 @@ import UsersPage from './pages/UsersPage.jsx';
 import { getCurrentProfile, signOut } from './lib/authService.js';
 import { getPendingInventorySummary } from './lib/db.js';
 import SyncCenterPage from './pages/SyncCenterPage.jsx';
+import InventoryControlPage from './pages/InventoryControlPage.jsx';
 import { isSupabaseConfigured } from './lib/supabaseClient.js';
 import { pullFromSupabase, syncPendingChanges } from './lib/remoteSync.js';
 
@@ -169,6 +170,7 @@ export default function App() {
       onlineMode={isSupabaseConfigured}
     >
       {view === 'sync-center' && <SyncCenterPage user={user} onSync={handleSync} syncBusy={syncBusy} lastSync={lastSync} onlineMode={isSupabaseConfigured} />}
+      {view === 'inventory-control' && user.role === 'admin' && <InventoryControlPage onOpenReconciliation={openReconciliation} />}
       {view === 'admin' && <AdminDashboard user={user} onOpenReconciliation={openReconciliation} />}
       {view === 'counter' && <CounterDashboard user={user} onOpenCount={openCount} />}
       {view === 'count' && countTarget && (

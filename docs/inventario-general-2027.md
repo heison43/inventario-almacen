@@ -65,3 +65,9 @@ Se interpreta el formato de etiqueta WMS separado por comas: código, ubicación
 ## Entrega: preparación operativa y fecha de corte
 - El modo inventario general, activado por defecto al importar, requiere confirmar ausencia de movimientos en transición y bloqueo WMS, una zona por campaña y fecha/hora real de descarga en hora Colombia (UTC-5). Se conserva `cut_date` de la campaña, separado de `created_at`.
 - El modo tradicional queda disponible para otros usos. Las confirmaciones son validaciones de formulario; no verifican el estado de WMS ni constituyen un historial persistente de bloqueo. No se ha aplicado ninguna migración.
+
+
+## Entrega: tablero consolidado
+- Nuevo menú administrativo Control de inventario. Agrupa campañas activas, permite filtrar por almacén y campaña, muestra avance por grupo y por ubicación, y enlaza conciliación.
+- Distingue códigos esperados agrupados por ubicación, material y UM (no líneas de lote), contados, confirmados en la copia local, encontrados, ubicaciones finalizadas y faltas de base. Los ceros explícitos cuentan como conteo. Las asignaciones abiertas orientan la reasignación manual de equipos; no certifican su disponibilidad física.
+- Los indicadores se calculan desde IndexedDB; no certifican el estado global de los dispositivos ni autorizan desbloquear WMS. Las candidatas a revisión requieren finalización, base disponible, confirmaciones locales y ausencia de pendientes locales. La lista de personal y composición dinámica de equipos todavía está pendiente.

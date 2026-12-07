@@ -15,6 +15,7 @@ export default function Layout({ user, view, setView, onLogout, onSync, syncBusy
   const nav = user.role === 'admin'
     ? [
         { id: 'admin', label: 'Campañas', icon: UploadCloud },
+        { id: 'inventory-control', label: 'Control de inventario', icon: BarChart3 },
         { id: 'reconciliation', label: 'Conciliación', icon: BarChart3 },
         { id: 'quick-lookup', label: 'Consulta rápida', icon: Search },
         { id: 'reference-inventory', label: 'Consulta SAP / WMS', icon: Database },
@@ -115,6 +116,7 @@ export default function Layout({ user, view, setView, onLogout, onSync, syncBusy
 function titleByView(view) {
   const titles = {
     admin: 'Panel administrativo',
+    'inventory-control': 'Control de inventario general',
     counter: 'Conteo físico',
     reconciliation: 'Conciliación',
     'quick-lookup': 'Consulta rápida',
