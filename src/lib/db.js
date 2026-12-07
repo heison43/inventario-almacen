@@ -1,5 +1,5 @@
 import { openDB } from 'idb';
-import { deriveZoneFromLocation, uid } from './utils.js';
+import { deriveZoneFromLocation, uid, getStatusFromDifference } from './utils.js';
 import { samePendingRow, checkClosure, locationIsClosed } from './countIntegrity.js';
 
 const DB_NAME = 'inventario-almacen-db';
@@ -625,6 +625,7 @@ export async function updateGroupCount(group, changes) {
     sync_status: 'pending',
     updated_at: now
   };
+  updated.status = getStatusFromDifference(updated.physical_qty, group.system_qty);
   await store.put(updated);
   await tx.done;
   return updated;
@@ -649,6 +650,21 @@ export async function saveFoundItem(item) {
   await tx.objectStore('found_items').put(record);
   await tx.done;
   return record;
+}
+
+// Aplica solo los campos editados a la versión persistida y no resucita registros borrados.
+export async function patchFoundItem(id, changes) {
+  const db = await getDB();
+  const tx = db.transaction(['locations', 'found_items'], 'readwrite');
+  const store = tx.objectStore('found_items');
+  const current = await store.get(id);
+  if (!current) { await tx.done; throw new Error('Material no disponible. Actualiza la ubicación.'); }
+  const location = await tx.objectStore('locations').get(current.location_id);
+  if (!location || locationIsClosed(location)) { await tx.done; throw new Error('La ubicación está cerrada o no disponible.'); }
+  const updated = { ...current, ...changes, id, sync_status:'pending', updated_at:new Date().toISOString() };
+  await store.put(updated);
+  await tx.done;
+  return updated;
 }
 
 export async function saveFoundItems(rows, options = {}) {

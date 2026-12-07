@@ -11,6 +11,7 @@ import {
   listGroupCountsByLocation,
   listSnapshotByLocation,
   saveFoundItem,
+  patchFoundItem,
   updateGroupCount,
   updateLocation,
   finalizeLocationLocally
@@ -257,28 +258,13 @@ export default function CountPage({ user, campaignId, locationId, onBack }) {
 
   async function saveGroupChange(item, changes) {
     if (closed || item.is_found) return;
-    let physicalQty;
-    try { physicalQty = changes.physical_qty !== undefined ? parsePhysicalQuantity(changes.physical_qty) : item.count?.physical_qty; }
-    catch (error) { setMessage(error.message); return; }
-    if (changes.condition_qty !== undefined && (!Number.isFinite(changes.condition_qty) || changes.condition_qty < 0)) { setMessage('Cantidad afectada inválida.'); return; }
-    const status = getStatusFromDifference(physicalQty, item.system_qty);
     try {
-    const updated = await updateGroupCount(item, {
-      physical_qty: physicalQty,
-      status,
-      counted_by: user.email,
-      counted_at: new Date().toISOString(),
-      material_condition: item.count?.material_condition || 'buen_estado',
-      condition_qty: item.count?.condition_qty ?? 0,
-      comment: item.count?.comment || '',
-      ...changes,
-      physical_qty: physicalQty
-    });
-
-    setGroupCounts((current) => {
-      const exists = current.some((row) => row.id === updated.id);
-      return exists ? current.map((row) => (row.id === updated.id ? updated : row)) : [...current, updated];
-    });
+      const patch = { ...changes, counted_by: user.email, counted_at: new Date().toISOString() };
+      if ('physical_qty' in changes) patch.physical_qty = parsePhysicalQuantity(changes.physical_qty);
+      if ('condition_qty' in changes) patch.condition_qty = parsePhysicalQuantity(changes.condition_qty) ?? 0;
+      const updated = await updateGroupCount(item, patch);
+      setGroupCounts(current => current.some(row => row.id === updated.id)
+        ? current.map(row => row.id === updated.id ? updated : row) : [...current, updated]);
     } catch (error) { setMessage('No se guardó el conteo: ' + error.message); }
   }
 
@@ -326,23 +312,12 @@ export default function CountPage({ user, campaignId, locationId, onBack }) {
 
   async function updateFoundItem(item, changes) {
     if (closed || !item.is_found || !item.found_record) return;
-    const current = item.found_record;
-    let physical, affected;
     try {
-      physical = changes.physical_qty !== undefined ? (parsePhysicalQuantity(changes.physical_qty) ?? 0) : Number(current.physical_qty || 0);
-      affected = changes.condition_qty !== undefined ? (parsePhysicalQuantity(changes.condition_qty) ?? 0) : Number(current.condition_qty || 0);
-    } catch (error) { setMessage(error.message); return; }
-    try {
-    const updated = await saveFoundItem({
-      ...current,
-      ...changes,
-      sync_status: 'pending',
-      physical_qty: physical,
-      condition_qty: affected,
-      comment: changes.comment !== undefined ? String(changes.comment || '') : (current.comment || '')
-    });
-
-    setFoundItems((currentRows) => currentRows.map((row) => (row.id === updated.id ? updated : row)));
+      const patch = { ...changes };
+      if ('physical_qty' in changes) patch.physical_qty = parsePhysicalQuantity(changes.physical_qty) ?? 0;
+      if ('condition_qty' in changes) patch.condition_qty = parsePhysicalQuantity(changes.condition_qty) ?? 0;
+      const updated = await patchFoundItem(item.id, patch);
+      setFoundItems(currentRows => currentRows.map(row => row.id === updated.id ? updated : row));
     } catch (error) { setMessage('No se guardó el material: ' + error.message); }
   }
 
@@ -594,7 +569,7 @@ export default function CountPage({ user, campaignId, locationId, onBack }) {
                     <td><span className={`status-pill ${status}`}>{statusLabel(status)}</span></td>
                     <td>
                       {item.is_found ? (
-                        <button className="danger-mini-button" type="button" onClick={(event) => { event.stopPropagation(); removeFoundItem(item); }}>
+                        <button className="danger-mini-button" type="button" disabled={closed} onClick={(event) => { event.stopPropagation(); removeFoundItem(item); }}>
                           <Trash2 size={14} /> Borrar
                         </button>
                       ) : '—'}

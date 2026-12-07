@@ -143,7 +143,10 @@ let activeSync = null;
 
 export function syncPendingChanges(user) {
   if (activeSync) return activeSync;
-  activeSync = performPendingSync(user).finally(() => { activeSync = null; });
+  // Evitar dos envíos simultáneos desde pestañas de la misma instalación.
+  const locks = globalThis.navigator?.locks;
+  const operation = () => performPendingSync(user);
+  activeSync = (locks ? locks.request('inventario-almacen-sync', operation) : operation()).finally(() => { activeSync = null; });
   return activeSync;
 }
 
