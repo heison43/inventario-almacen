@@ -1,0 +1,31 @@
+name: Validación de desarrollo de inventario
+
+on:
+  push:
+    branches:
+      - feature/inventario-general-2027
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: inventory-development-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  validate:
+    if: github.ref == 'refs/heads/feature/inventario-general-2027'
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Instalar dependencias
+        run: npm install --no-audit --no-fund
+      - name: Pruebas unitarias
+        run: npm test
+      - name: Compilar aplicación sin credenciales de producción
+        run: npm run build

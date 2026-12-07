@@ -84,3 +84,10 @@ Se interpreta el formato de etiqueta WMS separado por comas: código, ubicación
 
 ## Entrega: análisis de posibles diferencias de ubicación
 - Dentro de Conciliación se incorpora un análisis opcional bajo un desplegable, calculado al abrirlo. Agrupa código, UM, almacén y campaña; netea por ubicación y presenta faltantes/sobrantes opuestos, potencialmente compensables y saldo neto. Omite UM vacía, no combina cortes diferentes y advierte sobre conteos pendientes y datos locales. No crea traslados, modifica conteos ni certifica equivalencia de lotes; es apoyo al reconteo. Paginado a 25 candidatos y acceso al filtro de código existente.
+
+
+## Entrega: rendimiento de conteo y validación de desarrollo
+- El tablero de contador obtiene campañas, ubicaciones y pendientes mediante una lectura local conjunta; cambiar filtros de grupo o contador opera en memoria. Evita repetir la lectura de pendientes por campaña. Descarta respuestas de cargas anteriores.
+- La pantalla de conteo lee cabecera, base, conteos y encontrados dentro de una sola transacción de lectura. No permite iniciar si falta la base de una ubicación normal; una ubicación descubierta conserva su flujo de encontrados. Los errores tienen opción de reintentar; se evita volver a cargar la base completa después de agregar un encontrado.
+- La sesión persistente tras reiniciar sin red aún no se habilita: la base operativa local no está aislada por identidad. No basta con guardar un perfil en localStorage; se requiere un mecanismo de vinculación, aislamiento y caducidad que no exponga datos de otra cuenta ni permita permisos administrativos offline. La sesión abierta y el conteo local se conservan.
+- Se agrega un flujo de validación de la rama de desarrollo que instala dependencias, ejecuta pruebas unitarias y compila sin credenciales ni despliegues. No sustituye pruebas reales de IndexedDB, PWA offline, concurrencia ni Supabase. El repositorio sigue sin lockfile; la reproducibilidad de dependencias requiere atención adicional.
