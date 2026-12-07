@@ -15,7 +15,8 @@
     "lucide-react": "latest",
     "react": "latest",
     "react-dom": "latest",
-    "xlsx": "latest"
+    "xlsx": "latest",
+    "jsqr": "1.4.0"
   },
   "devDependencies": {
     "@vitejs/plugin-react": "latest",
