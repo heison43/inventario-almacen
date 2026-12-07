@@ -1,5 +1,6 @@
 import { openDB } from 'idb';
 import { deriveZoneFromLocation, uid } from './utils.js';
+import { samePendingRow } from './countIntegrity.js';
 
 const DB_NAME = 'inventario-almacen-db';
 const DB_VERSION = 11;
@@ -144,6 +145,22 @@ export async function markRecordsSynced(storeName, ids) {
   await tx.done;
 }
 
+// Confirma únicamente la copia enviada, sin perder ediciones durante la red.
+export async function acknowledgeSyncedRows(storeName, sentRows) {
+  if (!sentRows?.length) return 0;
+  const db = await getDB();
+  const tx = db.transaction(storeName, 'readwrite');
+  let confirmed = 0;
+  for (const sent of sentRows) {
+    const current = await tx.store.get(sent.id);
+    if (!samePendingRow(current, sent)) continue;
+    await tx.store.put({ ...current, sync_status: 'synced' });
+    confirmed += 1;
+  }
+  await tx.done;
+  return confirmed;
+}
+
 export async function ensureDefaultUsers() {
   const db = await getDB();
   const existing = await db.getAll('users');
@@ -257,13 +274,13 @@ export async function getCampaign(id) {
   return db.get('campaigns', id);
 }
 
-export async function saveLocations(locations) {
+export async function saveLocations(locations, options = {}) {
   const rows = locations.map((location) => ({
     ...location,
     sync_status: location.sync_status || 'pending',
     updated_at: location.updated_at || new Date().toISOString()
   }));
-  return putMany('locations', rows);
+  return putMany('locations', rows, options);
 }
 
 export async function listLocations(campaignId) {
@@ -548,7 +565,19 @@ export async function saveFoundItem(item) {
 }
 
 export async function saveFoundItems(rows, options = {}) {
-  return putMany('found_items', rows, options);
+  if (!options.preservePending) return putMany('found_items', rows, options);
+  const db = await getDB();
+  const tx = db.transaction(['found_items', 'deleted_records'], 'readwrite');
+  const store = tx.objectStore('found_items');
+  const deletes = tx.objectStore('deleted_records');
+  for (const row of rows || []) {
+    if (await deletes.get(`found_items::${row.id}`)) continue;
+    const current = await store.get(row.id);
+    if (current?.sync_status === 'pending') continue;
+    await store.put(row);
+  }
+  await tx.done;
+  return rows;
 }
 
 export async function listPendingFoundItems() {

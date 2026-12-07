@@ -4,6 +4,7 @@ import {
   listPendingGroupCounts,
   listPendingLocations,
   markRecordsSynced,
+  acknowledgeSyncedRows,
   clearDeletedRecords,
   replaceAppUsers,
   saveAuthorizedUsers,
@@ -44,8 +45,9 @@ async function updateInChunks(table, rows) {
   for (const row of rows) {
     const { id, sync_status, created_at, ...patch } = row;
     if (!id) continue;
-    const { error } = await supabase.from(table).update(patch).eq('id', id);
+    const { data, error } = await supabase.from(table).update(patch).eq('id', id).select('id').maybeSingle();
     if (error) throw new Error(`${table}: ${error.message}`);
+    if (data?.id !== id) throw new Error(`${table}: cambio no confirmado para ${id}. Se conserva pendiente.`);
     total += 1;
   }
   return total;
@@ -78,7 +80,7 @@ async function selectAll(table, columns = '*', applyFilters) {
   let allRows = [];
 
   while (true) {
-    let query = supabase.from(table).select(columns).range(from, from + PAGE_SIZE - 1);
+    let query = supabase.from(table).select(columns).order('id', { ascending: true }).range(from, from + PAGE_SIZE - 1);
     if (applyFilters) query = applyFilters(query);
     const { data, error } = await query;
     if (error) throw new Error(`${table}: ${error.message}`);
@@ -134,7 +136,15 @@ export async function pushCampaignBundle({ campaign, locations, snapshotItems })
   }
 }
 
-export async function syncPendingChanges(user) {
+let activeSync = null;
+
+export function syncPendingChanges(user) {
+  if (activeSync) return activeSync;
+  activeSync = performPendingSync(user).finally(() => { activeSync = null; });
+  return activeSync;
+}
+
+async function performPendingSync(user) {
   if (!isSupabaseConfigured) return { ok: false, message: 'Supabase no está configurado.' };
 
   try {
@@ -176,10 +186,10 @@ export async function syncPendingChanges(user) {
     const syncedFound = await upsertInChunks('found_items', foundPayload, { onConflict: 'id' });
     const deletedFound = await deleteInChunks('found_items', foundDeleteIds);
 
-    await markRecordsSynced('locations', pendingLocations.map((row) => row.id));
-    await markRecordsSynced('group_counts', pendingGroups.map((row) => row.id));
-    await markRecordsSynced('found_items', pendingFound.map((row) => row.id));
-    await clearDeletedRecords(pendingDeletes.map((row) => row.id));
+    await acknowledgeSyncedRows('locations', pendingLocations);
+    await acknowledgeSyncedRows('group_counts', pendingGroups);
+    await acknowledgeSyncedRows('found_items', pendingFound);
+    await clearDeletedRecords(pendingDeletes.filter((row) => row.table === 'found_items' && row.record_id).map((row) => row.id));
 
     const reviewSync = await syncReviewPendingChanges(user);
 
@@ -251,7 +261,7 @@ async function saveRemoteBundle({ profiles, authorizedUsers, campaigns, location
   }
 
   if (campaigns) await saveCampaigns(campaigns.map((row) => ({ ...row, sync_status: 'synced' })));
-  if (locations) await saveLocations(locations.map((row) => ({ ...row, sync_status: 'synced' })));
+  if (locations) await saveLocations(locations.map((row) => ({ ...row, sync_status: 'synced' })), { preservePending: true });
   if (snapshot) await saveSnapshotItems(snapshot.map((row) => ({ ...row, sync_status: 'synced' })));
   if (groupCounts) await saveGroupCounts(groupCounts.map((row) => ({ ...row, sync_status: 'synced' })), { preservePending: true });
 
@@ -308,7 +318,8 @@ export async function pullFromSupabase(user = null) {
       snapshot,
       groupCounts,
       foundItems,
-      pendingDeletes
+      pendingDeletes,
+      pruneLocationIds: scopedLocationIds
     });
 
     return {
