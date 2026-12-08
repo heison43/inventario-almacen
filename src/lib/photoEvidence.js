@@ -1,5 +1,5 @@
 import {openDB} from 'idb';
-import {MAX_SOURCE_BYTES,MAX_PHOTO_BYTES,evidenceTarget,validatePhotoCapacity} from './photoEvidenceRules.js';
+import {MAX_SOURCE_BYTES,MAX_PHOTO_BYTES,evidenceTarget,validatePhotoCapacity,inspectPhotoBackup} from './photoEvidenceRules.js';
 
 const STORE='photos';
 const db=()=>openDB('inventario-almacen-evidencias-v1',1,{upgrade(database){
@@ -79,4 +79,40 @@ export async function exportEvidence(user){
  const payload={format:'inventario-almacen-photo-backup',version:1,exportedAt:new Date().toISOString(),photos};
  downloadEvidenceFile(new Blob([JSON.stringify(payload)],{type:'application/json'}),'evidencias-inventario-'+new Date().toISOString().slice(0,10)+'.json');
  return rows.length;
+}
+
+export async function restoreEvidence(backup,user){
+ const inspection=inspectPhotoBackup(backup,user);
+ // Verificar todas las imágenes antes de abrir la transacción de escritura.
+ const prepared=[];
+ for(const {encoded,size,...metadata} of inspection.rows){
+  const raw=atob(encoded);
+  const bytes=Uint8Array.from(raw,c=>c.charCodeAt(0));
+  if(bytes.length!==size||bytes.length<4||bytes[0]!==255||bytes[1]!==216||bytes[2]!==255||bytes[bytes.length-2]!==255||bytes[bytes.length-1]!==217)throw Error('El respaldo contiene una imagen JPEG inválida.');
+  const blob=new Blob([bytes],{type:'image/jpeg'});
+  const bitmap=await decode(blob);
+  try{if(!bitmap.width||!bitmap.height||Math.max(bitmap.width,bitmap.height)>1600)throw Error('Dimensiones de evidencia inválidas.');}
+  finally{bitmap.close?.();}
+  prepared.push({...metadata,blob});
+ }
+ const database=await db();
+ try{
+  const tx=database.transaction(STORE,'readwrite');
+  const store=tx.store;
+  const owned=await store.index('owner').getAll(String(user.id).trim());
+  let total=owned.reduce((n,r)=>n+r.blob.size,0);
+  const groups=new Map();
+  for(const row of owned)groups.set(row.target_key,(groups.get(row.target_key)||0)+1);
+  const report={added:0,existing:0,capacity:0};
+  try{
+   for(const row of prepared){
+    if(await store.get(row.id)){report.existing++;continue;}
+    const count=groups.get(row.target_key)||0;
+    try{validatePhotoCapacity(count,total,row.blob.size);}catch{report.capacity++;continue;}
+    await store.add(row);
+    groups.set(row.target_key,count+1);total+=row.blob.size;report.added++;
+   }
+   await tx.done;return report;
+  }catch(error){try{tx.abort();}catch{}try{await tx.done;}catch{}throw error;}
+ }finally{database.close();}
 }
