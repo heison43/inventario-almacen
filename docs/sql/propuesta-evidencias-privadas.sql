@@ -31,12 +31,12 @@ using (public.current_user_role() in ('admin','contador') and (owner_id=(select 
 create policy inventory_photo_insert on public.inventory_photo_evidence for insert to authenticated
 with check (
  owner_id=(select auth.uid()) and public.current_user_role() in ('admin','contador')
- and exists(select 1 from public.campaign_locations l where l.id=location_id and l.campaign_id=inventory_photo_evidence.campaign_id and l.location=inventory_photo_evidence.location and l.warehouse=inventory_photo_evidence.warehouse and (public.is_admin() or lower(l.assigned_to)=lower(auth.email()) or l.assigned_to is null))
+ and exists(select 1 from public.campaign_locations l where l.id=inventory_photo_evidence.location_id and l.campaign_id=inventory_photo_evidence.campaign_id and l.location=inventory_photo_evidence.location and l.warehouse=inventory_photo_evidence.warehouse and (public.is_admin() or lower(l.assigned_to)=lower(auth.email()) or l.assigned_to is null))
 );
 create policy inventory_photo_object_read on storage.objects for select to authenticated
-using (bucket_id='inventory-evidence-private' and exists(select 1 from public.inventory_photo_evidence p where p.object_path=name and (p.owner_id=(select auth.uid()) or public.is_admin()) and public.current_user_role() in ('admin','contador')));
+using (bucket_id='inventory-evidence-private' and exists(select 1 from public.inventory_photo_evidence p where p.object_path=storage.objects.name and (p.owner_id=(select auth.uid()) or public.is_admin()) and public.current_user_role() in ('admin','contador')));
 create policy inventory_photo_object_insert on storage.objects for insert to authenticated
-with check (bucket_id='inventory-evidence-private' and exists(select 1 from public.inventory_photo_evidence p where p.object_path=name and p.owner_id=(select auth.uid()) and public.current_user_role() in ('admin','contador')));
+with check (bucket_id='inventory-evidence-private' and exists(select 1 from public.inventory_photo_evidence p where p.object_path=storage.objects.name and p.owner_id=(select auth.uid()) and public.current_user_role() in ('admin','contador')));
 -- Sin políticas UPDATE/DELETE de este módulo; revisar que ninguna política general previa las permita.
 -- Metadatos de captura conservados incluso si el registro de conteo se elimina; no hay FK con cascada.
 -- Una fila de metadatos puede preceder al archivo: la descarga verifica tamaño y hash.

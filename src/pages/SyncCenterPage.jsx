@@ -16,7 +16,7 @@ const LABELS = {
   review_recounts: 'Reconteos', review_recount_lines: 'Detalle de reconteos'
 };
 
-export default function SyncCenterPage({ user, onSync, syncBusy, lastSync, onlineMode }) {
+export default function SyncCenterPage({ user, onSync, syncBusy, lastSync, onlineMode, offlineResumed=false }) {
   const [summary, setSummary] = useState(null);
   const [conflicts, setConflicts] = useState([]);
   const [resolving,setResolving]=useState(false);
@@ -148,7 +148,7 @@ export default function SyncCenterPage({ user, onSync, syncBusy, lastSync, onlin
       <div><h2>Centro de sincronización</h2><p>Información guardada en este dispositivo, no en todos los equipos.</p></div>
       <button className="secondary-button" type="button" onClick={refresh}><RefreshCw size={16}/> Actualizar</button>
     </div>
-    <PhotoEvidenceBackup user={user}/>
+    <PhotoEvidenceBackup user={user} offlineResumed={offlineResumed} syncBusy={syncBusy} network={network}/>
     <div className="stats-grid">
       <div className="stat-card"><span>Registros pendientes locales</span><strong>{summary?.total ?? '—'}</strong></div>
       <div className="stat-card"><span>Conectividad</span><strong>{network ? 'Red disponible' : 'Sin red'}</strong></div>

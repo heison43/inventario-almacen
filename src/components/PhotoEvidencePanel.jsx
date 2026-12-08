@@ -44,9 +44,9 @@ export default function PhotoEvidencePanel({user,item,closed,disabled=false}){
    </label>}
    {saving&&<p role="status">Comprimiendo y guardando fotografía…</p>}
    {message&&<p role="status">{message}</p>}
-   <p>{loading?'Consultando evidencias…':rows.length+' de '+MAX_PHOTOS_PER_ITEM+' fotografías locales'} · Solo en este dispositivo.</p>
+   <p>{loading?'Consultando evidencias…':rows.length+' de '+MAX_PHOTOS_PER_ITEM+' fotografías locales'} · Copias en este dispositivo.</p>
    {rows.map(row=><Preview key={row.id} row={row}/>)}
-   <small>Respalda las fotos en el Centro de sincronización. No se incluyen en el respaldo JSON de conteos ni se sincronizan con Supabase en esta etapa.</small>
+   <small>Respalda las fotos en el Centro de sincronización. No se incluyen en el respaldo JSON de conteos. Si el envío privado está habilitado, usa el Centro de sincronización para enviarlas.</small>
   </>}
  </details>;
 }
