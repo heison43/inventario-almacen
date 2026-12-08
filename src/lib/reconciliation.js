@@ -220,6 +220,7 @@ export async function buildReconciliation(campaignId) {
     const status = getStatusFromDifference(physicalQty, item.system_qty);
     const averageUnitPrice = Number(item.system_qty || 0) === 0 ? Number(item.unit_price || 0) : Number(item.total_value || 0) / Number(item.system_qty || 1);
     return {
+      evidence_item_id:item.id, location_id:item.location_id, is_found:false,
       warehouse: item.warehouse,
       zone: item.zone,
       location: item.location,
@@ -250,6 +251,7 @@ export async function buildReconciliation(campaignId) {
 
   for (const found of foundItems) {
     rows.push({
+      evidence_item_id:found.id, location_id:found.location_id, is_found:true,
       warehouse: found.warehouse,
       zone: found.zone,
       location: found.location,

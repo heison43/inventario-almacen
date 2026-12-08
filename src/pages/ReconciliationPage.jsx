@@ -1,4 +1,4 @@
-import { ChevronLeft, ChevronRight, Download, RefreshCw, Search } from 'lucide-react';
+import { Camera, ChevronLeft, ChevronRight, Download, RefreshCw, Search } from 'lucide-react';
 import { useDeferredValue, useEffect, useMemo, useRef, useState } from 'react';
 import { listCampaigns, listLocations } from '../lib/db.js';
 import { buildReconciliation, exportReconciliationXlsx } from '../lib/reconciliation.js';
@@ -9,9 +9,13 @@ import { formatNumber, statusLabel } from '../lib/utils.js';
 import { isSupabaseConfigured } from '../lib/supabaseClient.js';
 import { pullFromSupabase } from '../lib/remoteSync.js';
 
+import {photoRemoteEnabled,listEvidenceForReconciliation} from '../lib/photoRemote.js';
+import {evidenceLinkKey} from '../lib/photoRemoteRules.js';
+import EvidenceViewer from '../components/EvidenceViewer.jsx';
+
 const DEFAULT_PAGE_SIZE = 50;
 
-export default function ReconciliationPage({ selectedCampaignId }) {
+export default function ReconciliationPage({ selectedCampaignId,user }) {
   const [campaigns, setCampaigns] = useState([]);
   const [campaignMode, setCampaignMode] = useState(selectedCampaignId ? 'selected' : 'all');
   const [selectedCampaignIds, setSelectedCampaignIds] = useState(selectedCampaignId ? [selectedCampaignId] : []);
@@ -204,6 +208,26 @@ export default function ReconciliationPage({ selectedCampaignId }) {
     return filteredRows.slice(start, start + pageSize);
   }, [filteredRows, safePage, pageSize]);
 
+  const evidenceEnabled=photoRemoteEnabled&&user?.role==='admin';
+  const [evidenceIndex,setEvidenceIndex]=useState(null);
+  const [evidenceError,setEvidenceError]=useState('');
+  const [evidenceRefresh,setEvidenceRefresh]=useState(0);
+  const [evidenceSelection,setEvidenceSelection]=useState(null);
+  useEffect(()=>{
+    let alive=true;
+    setEvidenceIndex(null);setEvidenceError('');setEvidenceSelection(null);
+    if(evidenceEnabled&&pageRows.length){
+      listEvidenceForReconciliation(user,pageRows).then(map=>{if(alive)setEvidenceIndex(map);}).catch(error=>{if(alive)setEvidenceError(error.message);});
+    }
+    return()=>{alive=false;};
+  },[evidenceEnabled,user?.id,pageRows,evidenceRefresh]);
+  useEffect(()=>{
+    const refresh=()=>setEvidenceRefresh(v=>v+1);
+    window.addEventListener('inventario-sync-completed',refresh);
+    window.addEventListener('online',refresh);
+    return()=>{window.removeEventListener('inventario-sync-completed',refresh);window.removeEventListener('online',refresh);};
+  },[]);
+
   return (
     <section className="panel-card wide-card">
       <div className="section-title">
@@ -338,6 +362,8 @@ export default function ReconciliationPage({ selectedCampaignId }) {
         </>}
       </details>
 
+      {evidenceEnabled&&<div className="button-row"><button type="button" className="secondary-button" onClick={()=>setEvidenceRefresh(v=>v+1)}><Camera size={16}/> Actualizar evidencias de esta página</button><small>{evidenceError?'No se pudieron consultar las fotos: '+evidenceError:!pageRows.length?'Sin registros para consultar.':evidenceIndex?'Evidencias consultadas en servidor.':'Consultando evidencias…'}</small></div>}
+      {evidenceSelection&&<div className="panel-card evidence-review"><div className="section-title"><div><h3>Fotografías · {evidenceSelection.row.material_code}</h3><p>{evidenceSelection.row.campaign_name} · {evidenceSelection.row.location} · {evidenceSelection.row.unit}</p><p>Estado físico actual: {conditionLabel(evidenceSelection.row.material_condition)} · Cantidad afectada: {evidenceSelection.row.condition_qty??0} · {evidenceSelection.row.comment||'Sin comentario'}</p></div><button type="button" className="secondary-button" onClick={()=>setEvidenceSelection(null)}>Cerrar fotografías</button></div><EvidenceViewer user={user} rows={evidenceSelection.photos}/></div>}
       <div className="table-toolbar">
         <span>
           Mostrando <strong>{filteredRows.length ? ((safePage - 1) * pageSize) + 1 : 0}</strong>–<strong>{Math.min(safePage * pageSize, filteredRows.length)}</strong> de <strong>{formatNumber(filteredRows.length)}</strong> registros filtrados
@@ -374,6 +400,7 @@ export default function ReconciliationPage({ selectedCampaignId }) {
               <th>Estado físico</th>
               <th>Cant. afectada</th>
               <th>Comentario</th>
+              {evidenceEnabled&&<th>Evidencias</th>}
             </tr>
           </thead>
           <tbody>
@@ -396,9 +423,10 @@ export default function ReconciliationPage({ selectedCampaignId }) {
                 <td>{conditionLabel(row.material_condition)}</td>
                 <td>{row.condition_qty ?? ''}</td>
                 <td>{row.comment || ''}</td>
+                {evidenceEnabled&&<td>{!evidenceIndex?'—':(evidenceIndex.get(evidenceLinkKey(row))||[]).length?<button type="button" className="secondary-button" onClick={()=>setEvidenceSelection({row,photos:evidenceIndex.get(evidenceLinkKey(row))})}><Camera size={16}/> Ver {(evidenceIndex.get(evidenceLinkKey(row))||[]).length}</button>:'Sin fotos'}</td>}
               </tr>
             )) : (
-              <tr><td colSpan="17" className="empty-cell">No hay registros para los filtros seleccionados.</td></tr>
+              <tr><td colSpan={evidenceEnabled?18:17} className="empty-cell">No hay registros para los filtros seleccionados.</td></tr>
             )}
           </tbody>
         </table>
