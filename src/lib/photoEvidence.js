@@ -116,3 +116,13 @@ export async function restoreEvidence(backup,user){
   }catch(error){try{tx.abort();}catch{}try{await tx.done;}catch{}throw error;}
  }finally{database.close();}
 }
+
+export async function confirmEvidenceUpload(user,id,sha256,project){
+ const database=await db();
+ try{
+  const tx=database.transaction(STORE,'readwrite');
+  const row=await tx.store.get(id);
+  if(row?.owner===user.id)await tx.store.put({...row,remote_confirmation:{sha256,project,confirmed_at:new Date().toISOString()}});
+  await tx.done;
+ }finally{database.close();}
+}
