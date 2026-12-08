@@ -12,3 +12,36 @@ export function assertSameCacheBinding(bound,next){
  if(bound&&bound!==next)throw Error('La base local está vinculada a otra sesión. Cierra y vuelve a abrir la aplicación antes de cambiar de cuenta.');
  return next;
 }
+
+export function createAccountCacheBinding({projectUrl,legacyName,stores,openDatabase}){
+ let name=null;
+ let bindingAttempt=null;
+ return {
+  get name(){return name;},
+  async bind(profile){
+   const next=operationalDatabaseName(profile,projectUrl);
+   assertSameCacheBinding(name,next);
+   if(name)return name;
+   if(bindingAttempt){
+    await bindingAttempt;
+    assertSameCacheBinding(name,next);
+    return name;
+   }
+   const attempt=(async()=>{
+    const legacy=await openDatabase(legacyName);
+    try{
+     const tx=legacy.transaction(stores,'readonly');
+     const pending=await Promise.all(stores.map(store=>tx.objectStore(store).index('sync_status').count('pending')));
+     await tx.done;
+     if(pending.some(n=>n>0))throw Error('Hay trabajo pendiente en la base local anterior. No se migró ni eliminó. Utiliza la versión anterior autorizada para respaldar y sincronizar antes de habilitar el piloto.');
+    }finally{legacy.close();}
+    const isolated=await openDatabase(next);
+    isolated.close();
+    name=next;
+    return name;
+   })();
+   bindingAttempt=attempt;
+   try{return await attempt;}finally{if(bindingAttempt===attempt)bindingAttempt=null;}
+  }
+ };
+}

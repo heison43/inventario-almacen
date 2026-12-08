@@ -1,0 +1,64 @@
+import 'fake-indexeddb/auto';
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import {openOperationalDatabase,OPERATIONAL_STORES,saveCampaignBundleLocal,updateGroupCount,buildGroupCountId,readLocationCountBundle,finalizeLocationLocally,createOperationalBackup,getPendingInventorySummary,currentLocationWrites,updateLocation} from '../src/lib/db.js';
+import {createAccountCacheBinding} from '../src/lib/accountCacheRules.js';
+
+const profile={id:'12345678-1234-1234-1234-123456789abc',email:'general@example.com',role:'contador',active:true};
+const other={...profile,id:'aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa'};
+const projectUrl='https://test.invalid';
+function binding(legacyName){return createAccountCacheBinding({projectUrl,legacyName,stores:OPERATIONAL_STORES,openDatabase:openOperationalDatabase});}
+
+test('la base por cuenta conserva su contenido al reabrir y no copia datos a otra cuenta',async()=>{
+ const a=binding('legacy-empty');
+ const name=await a.bind(profile);
+ const db=await openOperationalDatabase(name);
+ await db.put('group_counts',{id:'saved',physical_qty:0,sync_status:'pending'});
+ db.close();
+ const reopened=binding('legacy-empty');
+ assert.equal(await reopened.bind(profile),name);
+ const db2=await openOperationalDatabase(reopened.name);
+ assert.equal((await db2.get('group_counts','saved')).physical_qty,0);
+ db2.close();
+ await assert.rejects(()=>a.bind(other),/otra sesión/);
+ const b=binding('legacy-empty');
+ await b.bind(other);
+ const isolated=await openOperationalDatabase(b.name);
+ assert.equal(await isolated.get('group_counts','saved'),undefined);
+ isolated.close();
+ const old=await openOperationalDatabase('legacy-empty');
+ assert.equal(await old.count('group_counts'),0);old.close();
+});
+
+test('no se reasignan ni borran los pendientes de la base anterior',async()=>{
+ const legacy=await openOperationalDatabase('legacy-pending');
+ await legacy.put('group_counts',{id:'old',physical_qty:8,sync_status:'pending'});
+ legacy.close();
+ const b=binding('legacy-pending');
+ await assert.rejects(()=>b.bind(profile),/trabajo pendiente/);
+ assert.equal(b.name,null);
+ const check=await openOperationalDatabase('legacy-pending');
+ assert.equal((await check.get('group_counts','old')).physical_qty,8);check.close();
+});
+
+test('conteo local: cero explícito, cierre, grupo y respaldo',async()=>{
+ const campaign={id:'c-offline',status:'activa',name:'Prueba offline'};
+ const location={id:'loc-offline',campaign_id:campaign.id,location:'2H01H0201',zone:'2H01H02',warehouse:'Higabra',location_key:'c-offline::2H01H0201',status:'pendiente',assigned_group:'grupo1',assigned_to:profile.email};
+ const snapshot={id:'snapshot-offline',campaign_id:campaign.id,location_id:location.id,location:location.location,warehouse:location.warehouse,zone:location.zone,material_code:'001',unit:'EA',system_qty:5,batch:'L1'};
+ await saveCampaignBundleLocal({campaign,locations:[location],snapshotItems:[snapshot]});
+ const scope={user:profile,group:'grupo1'};
+ const group={...snapshot,id:buildGroupCountId(snapshot)};
+ await assert.rejects(()=>finalizeLocationLocally(location.id,scope),/pendientes/);
+ await assert.rejects(()=>updateGroupCount(group,{physical_qty:5},{user:profile,group:'grupo2'}),/asignada/);
+ const count=await updateGroupCount(group,{physical_qty:0,condition_qty:0,counted_by:profile.email},scope);
+ assert.equal(count.status,'faltante');
+ const saved=await readLocationCountBundle(campaign.id,location.id);
+ assert.equal(saved.counts[0].physical_qty,0);
+ const closed=await finalizeLocationLocally(location.id,scope);
+ assert.equal(closed.status,'finalizada');
+ await assert.rejects(()=>updateGroupCount(group,{physical_qty:2},scope),/cerrada/);
+ assert.deepEqual(await currentLocationWrites([closed]),[]);
+ const backup=await createOperationalBackup();
+ assert.equal(backup.stores.group_counts.find(row=>row.id===group.id).physical_qty,0);
+ assert.ok((await getPendingInventorySummary()).total>0);
+});
