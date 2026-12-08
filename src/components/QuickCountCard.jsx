@@ -11,7 +11,7 @@ function draftFrom(item) {
   };
 }
 
-export default function QuickCountCard({ item, index, total, conditions, closed, onSave, onAdvance, onPrevious, onNext, onDirty, onBusy }) {
+export default function QuickCountCard({ item, index, total, conditions, closed, blind=false, onSave, onAdvance, onPrevious, onNext, onDirty, onBusy }) {
   const [draft,setDraft] = useState(() => draftFrom(item));
   const [message,setMessage] = useState('');
   const [saving,setSaving] = useState(false);
@@ -47,10 +47,10 @@ export default function QuickCountCard({ item, index, total, conditions, closed,
       <strong>{item.unit || 'Sin UM'}</strong>
     </div>
     <progress value={index+1} max={total} style={{width:'100%'}} aria-label="Posición en la lista"/>
-    <p>Sistema: <strong>{formatNumber(item.system_qty)}</strong> · {item.count?.physical_qty == null ? 'Pendiente de contar' : 'Conteo registrado: '+formatNumber(item.count.physical_qty)}</p>
+    <p>{!blind&&<>Sistema: <strong>{formatNumber(item.system_qty)}</strong> · </>}{item.count?.physical_qty == null ? 'Pendiente de contar' : 'Conteo registrado: '+formatNumber(item.count.physical_qty)}</p>
     {item.is_found && <p>Material encontrado físicamente. Sistema 0.</p>}
     <details><summary>Lotes registrados ({item.lots.length})</summary>
-      {item.lots.map((lot,i)=><p key={i}>{lot.batch} · Sistema: {formatNumber(lot.system_qty)}</p>)}
+      {item.lots.map((lot,i)=><p key={i}>{lot.batch}{!blind&&<> · Sistema: {formatNumber(lot.system_qty)}</>}</p>)}
       <p>La cantidad física corresponde al total del código y unidad en esta ubicación.</p>
     </details>
     <form onSubmit={save}>

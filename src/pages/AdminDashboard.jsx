@@ -37,6 +37,7 @@ export default function AdminDashboard({ user, onOpenReconciliation }) {
   const [zone, setZone] = useState('');
   const [filterByZone, setFilterByZone] = useState(true);
   const [cutDate,setCutDate]=useState('');
+  const [blindCount,setBlindCount]=useState(false);
   const [loading, setLoading] = useState(false);
   const [message, setMessage] = useState('');
   const [syncingRemote, setSyncingRemote] = useState(false);
@@ -118,6 +119,7 @@ export default function AdminDashboard({ user, onOpenReconciliation }) {
         defaultZone: zone,
         filterByDefaultZone: filterByZone,
         cutDate: cutDateISO,
+        blindCount: import.meta.env.VITE_ENABLE_BLIND_COUNT === 'true' && blindCount,
         rows: fileInfo.rows,
         mapping,
         createdBy: user
@@ -129,7 +131,7 @@ export default function AdminDashboard({ user, onOpenReconciliation }) {
       }
       setMessage(`Campaña creada: ${formatNumber(result.locations.length)} ubicaciones y ${formatNumber(result.snapshotItems.length)} líneas consolidadas. Registros incluidos: ${formatNumber(result.includedRows)}; fuera del filtro de zona: ${formatNumber(result.excludedRows)}.${remoteMessage}`);
       setFileInfo(null);
-      setCutDate('');
+      setCutDate('');setBlindCount(false);
       await refresh();
     } catch (error) {
       setMessage(`Error importando campaña: ${error.message}`);
@@ -317,6 +319,12 @@ export default function AdminDashboard({ user, onOpenReconciliation }) {
           <input type="datetime-local" value={cutDate} onChange={e=>setCutDate(e.target.value)}/>
           <small>Si se deja en blanco, se registra la fecha de creación de la campaña. La preparación de la zona se realiza exclusivamente en WMS.</small>
         </label>
+
+        {import.meta.env.VITE_ENABLE_BLIND_COUNT === 'true' && <label className="inline-check">
+          <input type="checkbox" checked={blindCount} onChange={e=>setBlindCount(e.target.checked)} disabled={loading}/>
+          Conteo ciego (opcional)
+          <small>Oculta cantidades y diferencias en la pantalla de conteo para los contadores. No restringe el acceso a otros módulos ni a la base local.</small>
+        </label>}
 
         <label className="upload-box">
           <FileSpreadsheet size={28} />

@@ -4,6 +4,7 @@ import QuickCountCard from '../components/QuickCountCard.jsx';
 import { nextQuickCountId } from '../lib/quickCount.js';
 import MaterialQrScanner from '../components/MaterialQrScanner.jsx';
 import { matchMaterialQr } from '../lib/materialQr.js';
+import { shouldHideSystemQuantities,visibleCountStatus } from '../lib/blindCount.js';
 import { lookupMaterialSuggestions } from '../lib/materialSuggestions.js';
 import {
   buildGroupCountId,
@@ -205,6 +206,7 @@ export default function CountPage({ user, campaignId, locationId, onBack, naviga
   }
 
   const closed = locationIsClosed(location);
+  const blind=shouldHideSystemQuantities(campaign,user);
   const groupedRows = useMemo(() => groupSnapshotRows(snapshotRows, groupCounts, foundItems), [snapshotRows, groupCounts, foundItems]);
 
   const scanResult = useMemo(() => scannedLabel ? matchMaterialQr(scannedLabel, location?.location, groupedRows) : null, [scannedLabel, location, groupedRows]);
@@ -216,12 +218,12 @@ export default function CountPage({ user, campaignId, locationId, onBack, naviga
       const status = item.is_found ? 'encontrado' : getStatusFromDifference(item.count?.physical_qty, item.system_qty);
       if (countFilter === 'pendientes' && status !== 'pendiente') return false;
       if (countFilter === 'contados' && status === 'pendiente') return false;
-      if (countFilter === 'diferencias' && !['faltante', 'sobrante', 'encontrado'].includes(status)) return false;
+      if (!blind && countFilter === 'diferencias' && !['faltante', 'sobrante', 'encontrado'].includes(status)) return false;
       if (countFilter === 'novedades' && (!item.count || ((item.count.material_condition || 'buen_estado') === 'buen_estado' && !item.count.comment))) return false;
       return !q || [item.material_code, item.material_name, item.material_name_cn, item.unit, item.location, item.count?.comment, ...item.lots.map((lot) => lot.batch)]
         .join(' ').toLowerCase().includes(q);
     });
-  }, [groupedRows, query, scannedLabel, countFilter]);
+  }, [groupedRows, query, scannedLabel, countFilter, blind]);
 
   const quickIndex = Math.max(0, filtered.findIndex(row=>row.id===selectedRowId));
   const quickItem = filtered[quickIndex];
@@ -430,11 +432,14 @@ export default function CountPage({ user, campaignId, locationId, onBack, naviga
       </div>
 
       {closed && <div className="info-box" role="status">Ubicación finalizada: consulta en solo lectura. Solicita al administrador una reapertura si necesitas corregirla. La liberación de WMS es un paso independiente.</div>}
+      {blind&&<p className="info-box">Conteo ciego: registra lo observado físicamente. Las diferencias se revisan en conciliación.</p>}
       <div className="stats-grid six-cols">
         <Stat label="Total códigos" value={stats.total} />
-        <Stat label="OK" value={stats.ok} />
-        <Stat label="Faltantes" value={stats.faltante} />
-        <Stat label="Sobrantes" value={stats.sobrante} />
+        {blind ? <Stat label="Contados" value={stats.ok+stats.faltante+stats.sobrante}/> : <>
+          <Stat label="OK" value={stats.ok} />
+          <Stat label="Faltantes" value={stats.faltante} />
+          <Stat label="Sobrantes" value={stats.sobrante} />
+        </>}
         <Stat label="Pendientes" value={stats.pendiente} />
         <Stat label="Nuevos" value={stats.encontrado} />
       </div>
@@ -453,7 +458,7 @@ export default function CountPage({ user, campaignId, locationId, onBack, naviga
             <option value="todos">Todos los materiales</option>
             <option value="pendientes">Pendientes</option>
             <option value="contados">Contados</option>
-            <option value="diferencias">Diferencias</option>
+            {!blind&&<option value="diferencias">Diferencias</option>}
             <option value="novedades">Novedades físicas</option>
           </select>
         </label>
@@ -554,7 +559,7 @@ export default function CountPage({ user, campaignId, locationId, onBack, naviga
               {filtered.map(row=><option key={row.id} value={row.id}>{row.material_code} · {row.unit} · {row.material_name}</option>)}
             </select>
           </label>
-          <QuickCountCard key={quickItem.id+':'+quickReset} item={quickItem} index={quickIndex} total={filtered.length} conditions={MATERIAL_CONDITIONS} closed={closed}
+          <QuickCountCard key={quickItem.id+':'+quickReset} item={quickItem} index={quickIndex} total={filtered.length} conditions={MATERIAL_CONDITIONS} closed={closed} blind={blind}
             onSave={saveQuick} onAdvance={advanceQuick} onPrevious={()=>selectQuick(filtered[quickIndex-1]?.id)} onNext={()=>selectQuick(filtered[quickIndex+1]?.id)} onDirty={markQuickDirty} onBusy={markQuickBusy}/>
         </> : <div className="empty-state inline-empty">No hay materiales que coincidan con el filtro actual. Revisa los demás filtros o escanea un código.</div>
       )}
@@ -597,7 +602,7 @@ export default function CountPage({ user, campaignId, locationId, onBack, naviga
                     <td>{item.material_name_cn || ''}</td>
                     <td>{item.unit}</td>
                     <td>{item.department || ''}</td>
-                    <td>{formatNumber(item.system_qty)}</td>
+                    <td>{blind?'Oculto':formatNumber(item.system_qty)}</td>
                     <td>
                       <input
                         className="qty-input" disabled={closed}
@@ -641,8 +646,8 @@ export default function CountPage({ user, campaignId, locationId, onBack, naviga
                         placeholder="Comentario"
                       />
                     </td>
-                    <td>{diff === '' ? '' : formatNumber(diff)}</td>
-                    <td><span className={`status-pill ${status}`}>{statusLabel(status)}</span></td>
+                    <td>{blind?'Oculta':diff === '' ? '' : formatNumber(diff)}</td>
+                    <td>{blind?<span>{statusLabel(visibleCountStatus(item))==='contado'?'Contado':statusLabel(visibleCountStatus(item))}</span>:<span className={`status-pill ${status}`}>{statusLabel(status)}</span>}</td>
                     <td>
                       {item.is_found ? (
                         <button className="danger-mini-button" type="button" disabled={closed} onClick={(event) => { event.stopPropagation(); removeFoundItem(item); }}>
@@ -660,7 +665,7 @@ export default function CountPage({ user, campaignId, locationId, onBack, naviga
                           <div className="lot-chip-list">
                             {item.lots.map((lot) => (
                               <span key={`${item.id}-${lot.batch}`} className="lot-chip">
-                                Lote: <strong>{lot.batch}</strong> · Sistema: <strong>{formatNumber(lot.system_qty)}</strong>
+                                Lote: <strong>{lot.batch}</strong>{!blind&&<> · Sistema: <strong>{formatNumber(lot.system_qty)}</strong></>}
                               </span>
                             ))}
                           </div>
