@@ -23,6 +23,7 @@ import { isSupabaseConfigured, supabase } from './supabaseClient.js';
 import { syncReviewPendingChanges } from './reviewService.js';
 import { decideCountWrite, sameCountPayload } from './countConflict.js';
 import { equivalentImportRow,validateInitialImportBundle } from './importRetryRules.js';
+import { planCounterLocationWrite } from './locationWriteRules.js';
 
 const PAGE_SIZE = 1000;
 const IN_FILTER_CHUNK = 120;
@@ -44,13 +45,25 @@ function stripLocalFields(row) {
   return clean;
 }
 
-async function updateInChunks(table, rows) {
+async function updateInChunks(table, rows, user) {
   if (!rows?.length) return 0;
   let total = 0;
   for (const row of rows) {
     const { id, sync_status, created_at, ...patch } = row;
     if (!id) continue;
-    const { data, error } = await supabase.from(table).update(patch).eq('id', id).select('id').maybeSingle();
+    let request;
+    if(table==='campaign_locations'&&user?.role==='contador'){
+      const read=await supabase.from(table).select('*').eq('id',id).maybeSingle();
+      if(read.error)throw Error(table+': '+read.error.message);
+      const plan=planCounterLocationWrite(row,read.data,user);
+      if(plan.confirmed){total++;continue;}
+      request=supabase.from(table).update(plan.patch).eq('id',id).eq('updated_at',read.data.updated_at)
+        .eq('status',read.data.status);
+      for(const key of ['assigned_group','assigned_to']){
+        request=read.data[key]==null?request.is(key,null):request.eq(key,read.data[key]);
+      }
+    }else request=supabase.from(table).update(patch).eq('id',id);
+    const { data, error } = await request.select('id').maybeSingle();
     if (error) throw new Error(`${table}: ${error.message}`);
     if (data?.id !== id) throw new Error(`${table}: cambio no confirmado para ${id}. Se conserva pendiente.`);
     total += 1;
@@ -288,7 +301,7 @@ async function performPendingSync(user) {
     // Releer la cola antes de publicar estados. Si hubo ediciones durante el
     // envío, conservar esos estados pendientes para la siguiente sincronización.
     const publishable=await currentLocationWrites(pendingLocations);
-    const syncedLocations=await updateInChunks('campaign_locations',publishable.map(stripLocalFields));
+    const syncedLocations=await updateInChunks('campaign_locations',publishable.map(stripLocalFields),user);
     await acknowledgeSyncedRows('locations',publishable);
     const deferredLocations=pendingLocations.length-publishable.length;
 
