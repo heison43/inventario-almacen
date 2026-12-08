@@ -22,7 +22,7 @@ import {
 import { isSupabaseConfigured, supabase } from './supabaseClient.js';
 import { syncReviewPendingChanges } from './reviewService.js';
 import { decideCountWrite, sameCountPayload } from './countConflict.js';
-import { equivalentImportRow,validateInitialImportBundle } from './importRetryRules.js';
+import { equivalentImportRow,importRowDifferences,isInitialImportLocation,validateImportRelations,validateInitialImportBundle,classifyRecoveredLocation } from './importRetryRules.js';
 import { planCounterLocationWrite } from './locationWriteRules.js';
 
 const PAGE_SIZE = 1000;
@@ -209,7 +209,7 @@ async function insertAndVerifyImportRows(table,rows){
   const {data,error}=await supabase.from(table).select('*').in('id',chunk.map(row=>row.id));
   if(error)throw Error(table+': '+error.message);
   const existing=new Map((data||[]).map(row=>[row.id,row]));
-  for(const row of chunk)if(existing.has(row.id)&&!equivalentImportRow(row,existing.get(row.id)))throw Error(table+': conflicto en '+row.id+'. No se sobrescribió el registro.');
+  for(const row of chunk)if(existing.has(row.id)&&!equivalentImportRow(row,existing.get(row.id)))throw Error(table+': conflicto en '+row.id+' ('+importRowDifferences(row,existing.get(row.id)).join(', ')+'). No se sobrescribió el registro.');
   const missing=chunk.filter(row=>!existing.has(row.id));
   if(missing.length){
    const {error:insertError}=await supabase.from(table).upsert(missing,{onConflict:'id',ignoreDuplicates:true});
@@ -218,13 +218,51 @@ async function insertAndVerifyImportRows(table,rows){
   const {data:confirmed,error:verifyError}=await supabase.from(table).select('*').in('id',chunk.map(row=>row.id));
   if(verifyError)throw Error(table+': '+verifyError.message);
   const byId=new Map((confirmed||[]).map(row=>[row.id,row]));
-  if(chunk.some(row=>!equivalentImportRow(row,byId.get(row.id))))throw Error(table+': no se confirmó una base equivalente. Se conserva pendiente.');
+  const mismatch=chunk.find(row=>!equivalentImportRow(row,byId.get(row.id)));
+  if(mismatch)throw Error(table+': no se confirmó '+mismatch.id+' ('+importRowDifferences(mismatch,byId.get(mismatch.id)).join(', ')+'). Se conserva pendiente.');
  }
+}
+async function readExistingImportRows(table,rows){
+ const byId=new Map();
+ for(const chunk of chunkRows(rows,30)){
+  const {data,error}=await supabase.from(table).select('*').in('id',chunk.map(row=>row.id));
+  if(error)throw Error(table+': '+error.message);
+  for(const row of data||[])byId.set(row.id,row);
+ }
+ return byId;
+}
+async function verifyExistingImportRows(table,rows){
+ const byId=await readExistingImportRows(table,rows);
+ for(const row of rows){
+  const differences=importRowDifferences(row,byId.get(row.id));
+  if(differences.length)throw Error(table+': base no confirmada para '+row.id+' ('+differences.join(', ')+'). No se modificó el servidor.');
+ }
+}
+async function recoverAssignedImport({campaign,locations,snapshotItems}){
+ validateImportRelations({campaign,locations,snapshotItems});
+ // No insertar ni modificar registros remotos en esta recuperación.
+ await verifyExistingImportRows('campaigns',[stripLocalFields(campaign)]);
+ await verifyExistingImportRows('inventory_snapshot',snapshotItems.map(stripLocalFields));
+ const remoteLocations=await readExistingImportRows('campaign_locations',locations);
+ const confirmedLocations=[];
+ for(const row of locations){
+  const outcome=classifyRecoveredLocation(stripLocalFields(row),remoteLocations.get(row.id));
+  if(outcome==='confirmed')confirmedLocations.push(row);
+ }
+ // Solo acusar recibo de la copia exacta local, que no haya cambiado durante la red.
+ await acknowledgeSyncedRows('campaigns',[campaign]);
+ await acknowledgeSyncedRows('snapshot',snapshotItems);
+ await acknowledgeSyncedRows('locations',confirmedLocations);
+ return locations.length-confirmedLocations.length;
 }
 export async function pushCampaignBundle({ campaign, locations, snapshotItems }) {
   if (!isSupabaseConfigured) return { ok: false, message: 'Supabase no está configurado.' };
 
   try {
+    if(locations.some(row=>!isInitialImportLocation(row))){
+      const pending=await recoverAssignedImport({campaign,locations,snapshotItems});
+      return {ok:true,message:'Base original verificada en Supabase. '+pending+' ubicaciones conservadas para sincronizar sus asignaciones o estados.'};
+    }
     validateInitialImportBundle({campaign,locations,snapshotItems});
     await insertAndVerifyImportRows('campaigns',[stripLocalFields(campaign)]);
     await insertAndVerifyImportRows('campaign_locations',locations.map(stripLocalFields));
