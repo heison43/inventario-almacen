@@ -4,6 +4,7 @@ import { createDiscoveredLocation, listAppUsers, readCounterDashboardLocal } fro
 import { isSupabaseConfigured } from '../lib/supabaseClient.js';
 import { pullFromSupabase } from '../lib/remoteSync.js';
 import { statusLabel } from '../lib/utils.js';
+import { canCountLocation, validCountingGroup } from '../lib/groupScope.js';
 
 const GROUPS = Array.from({ length: 20 }, (_, index) => `grupo${index + 1}`);
 const FILTER_STORAGE_KEY = 'inventario-almacen-counter-filters';
@@ -17,15 +18,15 @@ export default function CounterDashboard({ user, onOpenCount }) {
   const [campaigns, setCampaigns] = useState([]);
   const refreshRequest=useRef(0);
   const [counters, setCounters] = useState([]);
+  const filterKey=FILTER_STORAGE_KEY+':'+String(user.id||user.email||'local');
   const savedFilters = (() => {
     try {
-      return JSON.parse(localStorage.getItem(FILTER_STORAGE_KEY) || '{}');
+      return JSON.parse(localStorage.getItem(filterKey) || '{}');
     } catch {
       return {};
     }
   })();
-  const [showOnlyAssigned, setShowOnlyAssigned] = useState(savedFilters.showOnlyAssigned ?? true);
-  const [selectedGroup, setSelectedGroup] = useState(savedFilters.selectedGroup || 'todos');
+  const [selectedGroup, setSelectedGroup] = useState(validCountingGroup(savedFilters.selectedGroup)?savedFilters.selectedGroup:(user.role==='admin'?'todos':''));
   const [selectedUser, setSelectedUser] = useState(savedFilters.selectedUser || 'todos');
   const [message, setMessage] = useState('');
   const [loading, setLoading] = useState(false);
@@ -37,8 +38,8 @@ export default function CounterDashboard({ user, onOpenCount }) {
   const isAdmin = user?.role === 'admin';
 
   useEffect(() => {
-    try { localStorage.setItem(FILTER_STORAGE_KEY, JSON.stringify({ showOnlyAssigned, selectedGroup, selectedUser })); } catch {}
-  }, [showOnlyAssigned, selectedGroup, selectedUser]);
+    try { localStorage.setItem(filterKey, JSON.stringify({ selectedGroup, selectedUser })); } catch {}
+  }, [filterKey,selectedGroup,selectedUser]);
 
   useEffect(() => {
     refresh({ remote: false });
@@ -78,11 +79,11 @@ export default function CounterDashboard({ user, onOpenCount }) {
   const visibleCampaigns=useMemo(()=>campaigns.map(campaign=>({
     ...campaign,
     locations:campaign.locations.filter(location=>{
+      if(!isAdmin)return canCountLocation(location,user,selectedGroup);
       if(selectedGroup!=='todos'&&(location.assigned_group||'')!==selectedGroup)return false;
-      if(isAdmin)return selectedUser==='todos'||(location.assigned_to||'')===selectedUser;
-      return !showOnlyAssigned||!location.assigned_to||String(location.assigned_to).toLowerCase()===String(user.email||'').toLowerCase();
+      return selectedUser==='todos'||(location.assigned_to||'')===selectedUser;
     })
-  })).filter(campaign=>campaign.locations.length>0),[campaigns,selectedGroup,selectedUser,showOnlyAssigned,isAdmin,user.email]);
+  })).filter(campaign=>campaign.locations.length>0),[campaigns,selectedGroup,selectedUser,isAdmin,user]);
 
   function toggleCampaign(campaignId) {
     setCollapsedCampaigns((current) => ({ ...current, [campaignId]: !current[campaignId] }));
@@ -90,7 +91,8 @@ export default function CounterDashboard({ user, onOpenCount }) {
 
 
   async function addDiscoveredLocation(campaign) {
-    const selectedManualGroup = manualGroupValue || (selectedGroup !== 'todos' ? selectedGroup : '');
+    const selectedManualGroup = isAdmin?(manualGroupValue || (selectedGroup !== 'todos' ? selectedGroup : '')):selectedGroup;
+    if(!isAdmin&&(!validCountingGroup(selectedGroup)||!campaign.locations.some(row=>canCountLocation(row,user,selectedGroup)))){setMessage('Selecciona una campaña asignada a tu grupo.');return;}
     const assignedEmail = isAdmin && selectedUser !== 'todos' ? selectedUser : (user?.email || '');
     const result = await createDiscoveredLocation({
       campaign,
@@ -130,28 +132,24 @@ export default function CounterDashboard({ user, onOpenCount }) {
                 ))}
               </select>
             </label>
-          ) : (
-            <label className="inline-check compact-check">
-              <input type="checkbox" checked={showOnlyAssigned} onChange={(e) => setShowOnlyAssigned(e.target.checked)} />
-              Solo mis asignadas
-            </label>
-          )}
+          ) : null}
 
           <label className="compact-select-label">
             Grupo
             <select value={selectedGroup} onChange={(e) => setSelectedGroup(e.target.value)}>
-              <option value="todos">Todos</option>
+              {isAdmin?<option value="todos">Todos</option>:<option value="">Selecciona tu grupo</option>}
               {groupOptions.map((group) => <option key={group} value={group}>{group}</option>)}
             </select>
           </label>
 
-          {selectedGroup !== 'todos' && (
+          {isAdmin && selectedGroup !== 'todos' && (
             <button className="ghost-light-button" type="button" onClick={() => setSelectedGroup('todos')}>Ver todos los grupos</button>
           )}
           <button className="secondary-button" onClick={() => refresh({ remote: true })} disabled={loading}><RefreshCw size={16} /> {loading ? 'Actualizando...' : 'Actualizar'}</button>
         </div>
       </div>
 
+      {!isAdmin&&<div className="info-box">{validCountingGroup(selectedGroup)?`Grupo de trabajo: ${selectedGroup}. Solo se muestran sus ubicaciones asignadas.`:"Selecciona tu grupo de trabajo para ver las ubicaciones asignadas."} La selección se conserva en este navegador.</div>}
       {message && <div className="info-box">{message}</div>}
 
       <div className="location-list">
@@ -197,7 +195,7 @@ export default function CounterDashboard({ user, onOpenCount }) {
                       </label>
                       <label>
                         Grupo
-                        <select value={manualGroupValue} onChange={(e) => setManualGroupValue(e.target.value)}>
+                        <select value={isAdmin?manualGroupValue:selectedGroup} disabled={!isAdmin} onChange={(e) => setManualGroupValue(e.target.value)}>
                           <option value="">Sin grupo</option>
                           {groupOptions.map((group) => <option key={group} value={group}>{group}</option>)}
                         </select>
