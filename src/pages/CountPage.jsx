@@ -4,6 +4,7 @@ import QuickCountCard from '../components/QuickCountCard.jsx';
 import { nextQuickCountId } from '../lib/quickCount.js';
 import MaterialQrScanner from '../components/MaterialQrScanner.jsx';
 import { matchMaterialQr } from '../lib/materialQr.js';
+import PhotoEvidencePanel from '../components/PhotoEvidencePanel.jsx';
 import { shouldHideSystemQuantities,visibleCountStatus } from '../lib/blindCount.js';
 import { lookupMaterialSuggestions } from '../lib/materialSuggestions.js';
 import {
@@ -561,6 +562,7 @@ export default function CountPage({ user, campaignId, locationId, onBack, naviga
           </label>
           <QuickCountCard key={quickItem.id+':'+quickReset} item={quickItem} index={quickIndex} total={filtered.length} conditions={MATERIAL_CONDITIONS} closed={closed} blind={blind}
             onSave={saveQuick} onAdvance={advanceQuick} onPrevious={()=>selectQuick(filtered[quickIndex-1]?.id)} onNext={()=>selectQuick(filtered[quickIndex+1]?.id)} onDirty={markQuickDirty} onBusy={markQuickBusy}/>
+          {import.meta.env.VITE_ENABLE_PHOTO_EVIDENCE==='true'&&<PhotoEvidencePanel key={quickItem.id} user={user} item={quickItem} closed={closed} disabled={quickBusy}/>}
         </> : <div className="empty-state inline-empty">No hay materiales que coincidan con el filtro actual. Revisa los demás filtros o escanea un código.</div>
       )}
       {countMode==='table' && <div className="responsive-table">
@@ -669,6 +671,7 @@ export default function CountPage({ user, campaignId, locationId, onBack, naviga
                               </span>
                             ))}
                           </div>
+                          {import.meta.env.VITE_ENABLE_PHOTO_EVIDENCE==='true'&&<PhotoEvidencePanel user={user} item={item} closed={closed}/>}
                           {item.is_found && (
                             <div className="found-edit-grid" onClick={(event) => event.stopPropagation()}>
                               <label>Código<input disabled={closed} value={item.found_record?.material_code || ''} onChange={(e) => updateFoundItem(item, { material_code: e.target.value.trim() })} /></label>

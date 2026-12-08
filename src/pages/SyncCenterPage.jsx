@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useState } from 'react';
+import PhotoEvidenceBackup from '../components/PhotoEvidenceBackup.jsx';
 import { Download, RefreshCw, HardDrive, ShieldCheck } from 'lucide-react';
 import { createOperationalBackup, getPendingInventorySummary, listGroupConflicts, listLocalGroupCountsForInspection, recoverMissingGroupCounts } from '../lib/db.js';
 
@@ -110,6 +111,7 @@ export default function SyncCenterPage({ user, onSync, syncBusy, lastSync, onlin
       <div><h2>Centro de sincronización</h2><p>Información guardada en este dispositivo, no en todos los equipos.</p></div>
       <button className="secondary-button" type="button" onClick={refresh}><RefreshCw size={16}/> Actualizar</button>
     </div>
+    <PhotoEvidenceBackup user={user}/>
     <div className="stats-grid">
       <div className="stat-card"><span>Registros pendientes locales</span><strong>{summary?.total ?? '—'}</strong></div>
       <div className="stat-card"><span>Conectividad</span><strong>{network ? 'Red disponible' : 'Sin red'}</strong></div>
