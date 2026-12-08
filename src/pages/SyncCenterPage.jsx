@@ -1,15 +1,17 @@
 import { useCallback, useEffect, useState } from 'react';
 import PhotoEvidenceBackup from '../components/PhotoEvidenceBackup.jsx';
 import { Download, RefreshCw, HardDrive, ShieldCheck } from 'lucide-react';
-import { createOperationalBackup, getPendingInventorySummary, listGroupConflicts, listLocalGroupCountsForInspection, recoverMissingGroupCounts } from '../lib/db.js';
+import { createOperationalBackup, getPendingInventorySummary, listGroupConflicts, listLocalGroupCountsForInspection, recoverMissingGroupCounts, listCountResolutionHistory } from '../lib/db.js';
 
 import { inspectBackup, compareBackupCounts } from '../lib/backupInspection.js';
 import { getCurrentProfile } from '../lib/authService.js';
+import { resolveObservedRemoteConflict } from '../lib/conflictResolutionService.js';
 
 const LABELS = {
   campaigns: 'Campañas', locations: 'Ubicaciones', snapshot: 'Base de inventario',
   counts: 'Conteos anteriores', group_counts: 'Conteos físicos', found_items: 'Materiales encontrados',
   deleted_records: 'Eliminaciones pendientes', review_batches: 'Grupos de revisión',
+  count_resolution_history: 'Historial de decisiones (local)',
   review_items: 'Materiales en revisión', review_wms_stock: 'Base WMS de revisión',
   review_recounts: 'Reconteos', review_recount_lines: 'Detalle de reconteos'
 };
@@ -17,6 +19,9 @@ const LABELS = {
 export default function SyncCenterPage({ user, onSync, syncBusy, lastSync, onlineMode }) {
   const [summary, setSummary] = useState(null);
   const [conflicts, setConflicts] = useState([]);
+  const [resolving,setResolving]=useState(false);
+  const [decision,setDecision]=useState(null);
+  const [history,setHistory]=useState(null);
   const [inspection, setInspection] = useState(null);
   const [inspecting, setInspecting] = useState(false);
   const [recovering, setRecovering] = useState(false);
@@ -87,6 +92,38 @@ export default function SyncCenterPage({ user, onSync, syncBusy, lastSync, onlin
     finally{setRecovering(false);}
   }
 
+  function downloadJson(payload,name){
+    const url=URL.createObjectURL(new Blob([JSON.stringify(payload,null,2)],{type:'application/json'}));
+    const anchor=document.createElement('a');anchor.href=url;anchor.download=name;
+    document.body.appendChild(anchor);anchor.click();anchor.remove();setTimeout(()=>URL.revokeObjectURL(url),30000);
+  }
+
+  function exportConflicts(){
+    if(!conflicts.length||!window.confirm('El informe contiene datos internos. Compártelo únicamente con el supervisor autorizado. ¿Continuar?'))return;
+    try{
+      const rows=conflicts.map(({conflictSignature,localRevision,...data})=>({...data,localRevision}));
+      downloadJson({format:'inventario-almacen-conflicts-report',version:1,exportedAt:new Date().toISOString(),account:user.email,conflicts:rows},'conflictos-inventario.json');
+      setMessage('Informe generado. No modifica ni autoriza la resolución de los conteos.');
+    }catch(error){setMessage(error.message);}
+  }
+  async function resolve(){
+    if(!decision||resolving||syncBusy||recovering||!network||!onlineMode||user?.role!=='admin')return;
+    if(!decision.reason.trim())return;
+    if(!window.confirm('Aceptar la versión del servidor solo en este dispositivo. La versión local quedará archivada con el motivo. No se alterará Supabase. ¿Continuar?'))return;
+    setResolving(true);
+    try{
+      await resolveObservedRemoteConflict(user,decision.row,decision.reason);
+      setMessage('Decisión archivada localmente. Se conserva el conteo del servidor en esta copia; no se modificó Supabase.');
+      setDecision(null);setHistory(null);await refresh();
+    }catch(error){setMessage('No se resolvió el conflicto: '+error.message);}
+    finally{setResolving(false);}
+  }
+  async function browseHistory(){
+    if(history){setHistory(null);return;}
+    try{setHistory(await listCountResolutionHistory());}
+    catch(error){setMessage(error.message);}
+  }
+
   async function backup() {
     if (!window.confirm('El respaldo contiene información operativa interna de este dispositivo. Guárdalo únicamente en un lugar autorizado. ¿Continuar?')) return;
     setExporting(true);
@@ -125,9 +162,12 @@ export default function SyncCenterPage({ user, onSync, syncBusy, lastSync, onlin
     </div>
     <p><ShieldCheck size={16}/> Almacenamiento persistente: {storage}. No sustituye el respaldo.</p>
     {message && <div className="info-box" role="status">{message}</div>}
+    {user?.role==='admin'&&<section className="found-form"><h3>Historial local de resolución</h3><button type="button" className="secondary-button" onClick={browseHistory}>{history?'Ocultar historial':'Consultar decisiones'}</button>{history&&<><p>{history.length} decisiones archivadas. No es una auditoría central.</p><div className="table-wrap"><table><thead><tr><th>Código</th><th>Fecha</th><th>Motivo</th><th>Cuenta</th></tr></thead><tbody>{history.slice(0,100).map(row=><tr key={row.id}><td>{row.material_code}</td><td>{new Date(row.resolved_at).toLocaleString('es-CO')}</td><td>{row.reason}</td><td>{row.resolved_by}</td></tr>)}</tbody></table></div><button type="button" className="secondary-button" disabled={!history.length} onClick={()=>{if(window.confirm('Exportar decisiones con información interna para uso autorizado?'))downloadJson({format:'inventario-almacen-local-resolution-history',version:1,rows:history},'historial-resolucion-local.json');}}>Exportar historial</button></>}</section>}
     {conflicts.length > 0 && <section className="found-form" aria-label="Conflictos de conteo">
       <h3>Conflictos de conteo ({conflicts.length})</h3>
-      <p>El registro local sigue pendiente. No liberes estas ubicaciones en WMS. Compara con el supervisor y conserva el respaldo. Esta pantalla no fuerza cambios en el servidor.</p>
+      <p>Los registros locales siguen pendientes. Compara con el supervisor y conserva el respaldo. Esta pantalla no fuerza cambios en el servidor.</p>
+      <button type="button" className="secondary-button" onClick={exportConflicts}>Exportar conflictos para revisión</button>
+      {user?.role!=='admin'&&<p>En la cuenta de conteo puedes entregar este informe al supervisor. La resolución administrativa de este dispositivo aún requiere una sesión administrativa autorizada; no cierres sesión ni borres los datos pendientes.</p>}
       {conflicts.map(row => <details key={row.id} style={{marginBlock:8}}>
         <summary><strong>{row.material_code}</strong> · {row.location} · {row.material_name}</summary>
         <p>{row.reason}</p>
@@ -139,7 +179,9 @@ export default function SyncCenterPage({ user, onSync, syncBusy, lastSync, onlin
           <tr><td>Cuenta</td><td>{row.counted_by || '—'}</td><td>{row.remote?.counted_by || '—'}</td></tr>
           <tr><td>Fecha del conteo</td><td>{row.counted_at ? new Date(row.counted_at).toLocaleString('es-CO') : '—'}</td><td>{row.remote?.counted_at ? new Date(row.remote.counted_at).toLocaleString('es-CO') : '—'}</td></tr>
         </tbody></table></div>
+        {user?.role==='admin'&&row.remote?.updated_at&&<button type="button" className="secondary-button" disabled={resolving||syncBusy||recovering||!network||!onlineMode} onClick={()=>setDecision({row,reason:''})}>Evaluar aceptación del conteo remoto</button>}
       </details>)}
+      {decision&&<div className="info-box"><strong>{decision.row.material_code} · {decision.row.location}</strong><p>Local: {decision.row.physical_qty??'Pendiente'} · Remoto observado: {decision.row.remote?.physical_qty??'Pendiente'}. Requiere ubicación abierta y revisión vigente.</p><label>Motivo de la decisión<textarea maxLength={500} value={decision.reason} disabled={resolving} onChange={event=>setDecision(old=>({...old,reason:event.target.value}))}/></label><div className="button-row"><button type="button" className="primary-button" disabled={resolving||syncBusy||recovering||!network||!onlineMode||!decision.reason.trim()} onClick={resolve}>{resolving?'Verificando…':'Aceptar versión remota localmente'}</button><button type="button" className="secondary-button" disabled={resolving} onClick={()=>setDecision(null)}>Cancelar</button></div></div>}
     </section>}
     <section className="found-form" aria-label="Inspección de respaldo">
       <h3>Inspeccionar respaldo JSON</h3>
