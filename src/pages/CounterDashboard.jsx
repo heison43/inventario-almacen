@@ -158,14 +158,14 @@ export default function CounterDashboard({ user, onOpenCount, offlineResumed=fal
       {message && <div className="info-box">{message}</div>}
 
       {!activeCampaign&&<>
-        <div className="counter-summary"><div><span>Ubicaciones</span><strong>{overall.total}</strong></div><div><span>Finalizadas</span><strong>{overall.done}</strong></div><div><span>Avance</span><strong>{percent(overall.done,overall.total)}%</strong></div></div>
+        <div className="counter-summary"><div><span>Ubicaciones</span><strong>{overall.total}</strong></div><div><span>Finalizadas</span><strong>{overall.done}</strong></div><div><span>Avance de cierre</span><strong>{percent(overall.done,overall.total)}%</strong></div></div>
         <div className="counter-campaign-grid">{visibleCampaigns.map(campaign=>{
           const stats=summarizeCampaignLocations(campaign.locations);
           return <article className="counter-campaign-card" key={campaign.id}>
-            <div className="counter-card-head"><div><h3>{campaign.name}</h3><p>{campaign.warehouse} · Zona {campaign.zone}</p></div><strong>{percent(stats.done,stats.total)}%</strong></div>
-            <Progress value={stats.done} total={stats.total} started={stats.started}/>
+            <div className="counter-card-head"><div><h3>{campaign.name}</h3><p>{campaign.warehouse} · Zona {campaign.zone}</p></div><div className="counter-campaign-percent"><strong>{percent(stats.done,stats.total)}%</strong><small>Finalizado</small></div></div>
+            <Progress value={stats.done} total={stats.total}/>
             <div className="counter-mini-stats"><span>Pendientes <b>{stats.pending}</b></span><span>En conteo <b>{stats.started}</b></span><span>Finalizadas <b>{stats.done}</b></span></div>
-            <small>{stats.total} ubicaciones · {stats.unsynced?stats.unsynced+' sin confirmar':'Sin pendientes locales de ubicación'}</small>
+            <small>{stats.total} {stats.total===1?'ubicación':'ubicaciones'} · {stats.unsynced?stats.unsynced+' sin confirmar':'Sin pendientes locales de ubicación'}</small>
             <button type="button" className="primary-button" onClick={()=>openCampaign(campaign.id)}>Abrir campaña <ChevronRight size={18}/></button>
           </article>;
         })}</div>

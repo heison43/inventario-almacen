@@ -1034,3 +1034,24 @@ tr.selected-row td:first-child { box-shadow: inset 4px 0 0 #0284c7; }
  .sidebar .user-card{padding:6px}
  .sidebar-footer{padding-top:4px}
 }
+
+/* Preserve complete technical descriptions, including long slash-delimited
+   WMS/SAP references, without expanding the viewport or clipping characters. */
+.quick-count-card{min-width:0;max-width:100%;box-sizing:border-box}
+.quick-count-card>.section-title,.quick-count-card>.section-title>div,
+.quick-count-card .form-grid,.quick-count-card .form-grid>*,
+.quick-material-selector,.quick-material-selector select{min-width:0;max-width:100%}
+.quick-count-card .quick-material-description,.quick-count-card h2,
+.quick-count-card details p,.quick-count-card .info-box{
+ white-space:normal;overflow-wrap:anywhere;word-break:normal
+}
+.quick-count-card>.section-title>strong{flex-shrink:0;overflow-wrap:anywhere;max-width:100%}
+.quick-count-card textarea{box-sizing:border-box;width:100%;min-width:0;max-width:100%;resize:vertical}
+.counter-campaign-percent{display:grid;text-align:right;flex-shrink:0;gap:2px}
+.counter-campaign-percent small{color:var(--muted);font-size:.72rem}
+@media(max-width:620px){
+ .quick-count-card>.section-title{gap:8px}
+ .quick-material-selector select{width:100%;text-overflow:ellipsis}
+ .count-page .count-mode-controls>label{grid-column:1/-1}
+ .count-page .count-mode-controls>span{grid-column:1/-1}
+}

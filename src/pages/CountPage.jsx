@@ -554,7 +554,7 @@ export default function CountPage({ user, campaignId, locationId, selectedGroup,
 
       {countMode==='quick' && !showFoundForm && !scannerOpen && (
         quickItem ? <>
-          <label>Seleccionar material
+          <label className="quick-material-selector">Seleccionar material
             <select disabled={quickBusy} value={quickItem.id} onChange={e=>selectQuick(e.target.value)}>
               {filtered.map(row=><option key={row.id} value={row.id}>{row.material_code} · {row.unit} · {row.material_name}</option>)}
             </select>

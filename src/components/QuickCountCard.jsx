@@ -41,9 +41,9 @@ export default function QuickCountCard({ item, index, total, conditions, closed,
     finally { lock.current=false;setSaving(false);onBusy(false); }
   }
 
-  return <section className="found-form" aria-label="Conteo rápido">
+  return <section className="found-form quick-count-card" aria-label="Conteo rápido">
     <div className="section-title compact">
-      <div><p>Material {index+1} de {total}</p><h2>{item.material_code}</h2><p>{item.material_name}</p></div>
+      <div><p>Material {index+1} de {total}</p><h2>{item.material_code}</h2><p className="quick-material-description">{item.material_name}</p></div>
       <strong>{item.unit || 'Sin UM'}</strong>
     </div>
     <progress value={index+1} max={total} style={{width:'100%'}} aria-label="Posición en la lista"/>
