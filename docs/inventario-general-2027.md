@@ -148,3 +148,7 @@ Se interpreta el formato de etiqueta WMS separado por comas: código, ubicación
 
 ## Entrega: pruebas de integración de almacenamiento offline
 - La vinculación de cuenta usa una fábrica comprobable que ejecuta la misma inspección de la base anterior y apertura de la base aislada que utiliza la aplicación. Pruebas automatizadas con fake-indexeddb 6.2.4 (dependencia de desarrollo fijada): reapertura de una base, separación de cuentas, conservación de pendientes históricos, rechazo de grupo incorrecto, cero explícito, cierre, rechazo de edición cerrada, diferir cierre remoto con pendientes y respaldo operativo. El simulador es IndexedDB en memoria; no sustituye pruebas en navegador real, persistencia física ni autenticación Supabase.
+
+
+## Entrega: caché PWA por compilación
+- El postbuild genera una huella SHA-256 del contenido público de la compilación y una lista de recursos estáticos, incluidos los fragmentos diferidos de JavaScript. El service worker instala esa lista con una caché propia de la versión; no usa skipWaiting ni cachea respuestas de Supabase. Navegación con red primero y respaldo index.html si falla la red o devuelve 502/503/504. Sin migrar IndexedDB. La instalación solo queda completa si todos los recursos se descargan; verificar con DevTools y móvil real. La reapertura autenticada offline continúa pendiente.
