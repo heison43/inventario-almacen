@@ -21,16 +21,16 @@ export default function LoginPage({ onLogin, initialError = '' }) {
         if (mode === 'register') {
           const result = await signUpWithEmail(email, password);
           if (result?.profile) {
-            onLogin(result.profile);
+            await onLogin(result.profile);
           } else {
             setMessage(result?.message || 'Cuenta creada. Ahora inicia sesión.');
           }
           return;
         }
         const profile = await signInWithEmail(email, password);
-        onLogin(profile);
+        await onLogin(profile);
       } else {
-        onLogin({ name, email, role });
+        await onLogin({ name, email, role });
       }
     } catch (error) {
       setMessage(error.message);

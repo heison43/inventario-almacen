@@ -10,7 +10,7 @@ import ReferenceInventoryPage from './pages/ReferenceInventoryPage.jsx';
 import DifferenceReviewPage from './pages/DifferenceReviewPage.jsx';
 import UsersPage from './pages/UsersPage.jsx';
 import { getCurrentProfile, signOut } from './lib/authService.js';
-import { getPendingInventorySummary } from './lib/db.js';
+import { getPendingInventorySummary,bindOperationalDatabase,accountCacheEnabled } from './lib/db.js';
 import SyncCenterPage from './pages/SyncCenterPage.jsx';
 import InventoryControlPage from './pages/InventoryControlPage.jsx';
 import { isSupabaseConfigured } from './lib/supabaseClient.js';
@@ -30,6 +30,7 @@ export default function App() {
   const [lastSync, setLastSync] = useState(null);
   const syncLock = useRef(false);
   const countNavigationGuard = useRef(null);
+  const backgroundPull=useRef(null);
 
   // La validación de la sesión es lo único que bloquea la pantalla inicial.
   // La descarga de campañas puede tardar mucho; se ejecuta después de abrir.
@@ -37,7 +38,7 @@ export default function App() {
     if (!isSupabaseConfigured || !profile) return;
 
     // No esperamos aquí: la interfaz ya puede utilizar la copia en IndexedDB.
-    Promise.resolve()
+    const operation=Promise.resolve()
       .then(() => pullFromSupabase(profile))
       .then((result) => {
         if (!isCurrent()) return;
@@ -47,6 +48,8 @@ export default function App() {
       .catch((error) => {
         if (isCurrent()) setSyncMessage(`No se pudo actualizar Supabase: ${error.message}`);
       });
+    backgroundPull.current=operation;
+    operation.finally(()=>{if(backgroundPull.current===operation)backgroundPull.current=null;});
   }
 
   useEffect(() => {
@@ -58,6 +61,8 @@ export default function App() {
           const profile = await getCurrentProfile();
           if (!active) return;
           if (profile) {
+            await bindOperationalDatabase(profile);
+            if(!active)return;
             setUser(profile);
             setView(profile.role === 'admin' ? 'admin' : 'counter');
             setBooting(false); // Abrir antes de descargar el inventario remoto.
@@ -83,7 +88,8 @@ export default function App() {
     return () => { active = false; };
   }, []);
 
-  function handleLogin(data) {
+  async function handleLogin(data) {
+    if(isSupabaseConfigured)await bindOperationalDatabase(data);
     if (!isSupabaseConfigured) {
       localStorage.setItem(USER_KEY, JSON.stringify(data));
     }
@@ -94,7 +100,7 @@ export default function App() {
   }
 
   async function handleLogout() {
-    if (syncLock.current) { setSyncMessage('Espera a que termine la sincronización antes de salir.'); return; }
+    if (syncLock.current||backgroundPull.current) { setSyncMessage('Hay una actualización de datos en curso. Intenta cerrar sesión cuando finalice.'); return; }
     if (countNavigationGuard.current && !countNavigationGuard.current.allowNavigation()) return;
     try {
       const pending = await getPendingInventorySummary();
@@ -111,6 +117,7 @@ export default function App() {
       }
     } catch (error) { setSyncMessage('No se pudo cerrar sesión: ' + error.message); return; }
     localStorage.removeItem(USER_KEY);
+    if(accountCacheEnabled){window.location.reload();return;}
     setUser(null);
     setCountTarget(null);
     setLastSync(null);

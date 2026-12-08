@@ -1,4 +1,5 @@
 import { assertCountAssignment } from './groupScope.js';
+import { operationalDatabaseName,assertSameCacheBinding } from './accountCacheRules.js';
 import { validateQuickCount } from './quickCount.js';
 import { inspectBackup } from './backupInspection.js';
 import { openDB } from 'idb';
@@ -8,6 +9,9 @@ import { samePendingRow, checkClosure, locationIsClosed, selectCurrentLocationWr
 
 const DB_NAME = 'inventario-almacen-db';
 const DB_VERSION = 12;
+export const accountCacheEnabled=import.meta.env.VITE_ENABLE_ACCOUNT_CACHE==='true'&&Boolean(import.meta.env.VITE_SUPABASE_URL&&import.meta.env.VITE_SUPABASE_ANON_KEY);
+let boundDatabase=null;
+let bindingAttempt=null;
 
 export const DEFAULT_LOCAL_USERS = [
   { id: 'usr_admin_demo', name: 'Heison Yepes', email: 'heison@empresa.com', role: 'admin', active: true, sync_status: 'local' },
@@ -115,12 +119,46 @@ function createBaseStores(db, transaction) {
 }
 
 
-export async function getDB() {
-  return openDB(DB_NAME, DB_VERSION, {
+function openOperationalDatabase(name){
+  return openDB(name, DB_VERSION, {
     upgrade(db, oldVersion, newVersion, transaction) {
       createBaseStores(db, transaction);
     }
   });
+}
+
+// Piloto: conservar intacta la base histórica. Si hay trabajo pendiente en
+// ella, no ocultarlo al abrir una nueva base por cuenta.
+export async function bindOperationalDatabase(profile){
+  if(!accountCacheEnabled)return;
+  const name=operationalDatabaseName(profile,import.meta.env.VITE_SUPABASE_URL);
+  assertSameCacheBinding(boundDatabase,name);
+  if(boundDatabase)return;
+  if(bindingAttempt){
+    await bindingAttempt;
+    assertSameCacheBinding(boundDatabase,name);
+    if(boundDatabase===name)return;
+  }
+  const attempt=(async()=>{
+    const legacy=await openOperationalDatabase(DB_NAME);
+    try{
+      const tx=legacy.transaction(OPERATIONAL_STORES,'readonly');
+      const pending=await Promise.all(OPERATIONAL_STORES.map(store=>tx.objectStore(store).index('sync_status').count('pending')));
+      await tx.done;
+      if(pending.some(n=>n>0))throw Error('Hay trabajo pendiente en la base local anterior. No se migró ni eliminó. Utiliza la versión anterior autorizada para respaldar y sincronizar antes de habilitar el piloto.');
+    }finally{legacy.close();}
+    assertSameCacheBinding(boundDatabase,name);
+    const isolated=await openOperationalDatabase(name);
+    isolated.close();
+    boundDatabase=name;
+  })();
+  bindingAttempt=attempt;
+  try{await attempt;}finally{if(bindingAttempt===attempt)bindingAttempt=null;}
+}
+
+export async function getDB() {
+  if(accountCacheEnabled&&!boundDatabase)throw Error('La cuenta aún no tiene una base operativa validada.');
+  return openOperationalDatabase(accountCacheEnabled?boundDatabase:DB_NAME);
 }
 
 async function putMany(storeName, rows, { preservePending = false } = {}) {
