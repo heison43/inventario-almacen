@@ -30,3 +30,9 @@ export function checkClosure({expectedIds,counts,found,discovered}) {
 }
 
 export function locationIsClosed(location) { return ['finalizada','cerrada'].includes(location?.status); }
+
+// Un cierre enviado no debe corresponder a una revisión local anterior.
+export function selectCurrentLocationWrites(sent,current,pendingLocationIds){
+ const byId=new Map(current.map(row=>[row.id,row]));
+ return sent.filter(row=>samePendingRow(byId.get(row.id),row)&&(!locationIsClosed(row)||!pendingLocationIds.has(row.id)));
+}

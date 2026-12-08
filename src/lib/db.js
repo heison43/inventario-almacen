@@ -2,7 +2,7 @@ import { validateQuickCount } from './quickCount.js';
 import { inspectBackup } from './backupInspection.js';
 import { openDB } from 'idb';
 import { deriveZoneFromLocation, uid, getStatusFromDifference } from './utils.js';
-import { samePendingRow, checkClosure, locationIsClosed } from './countIntegrity.js';
+import { samePendingRow, checkClosure, locationIsClosed, selectCurrentLocationWrites } from './countIntegrity.js';
 
 const DB_NAME = 'inventario-almacen-db';
 const DB_VERSION = 11;
@@ -424,6 +424,20 @@ export async function reopenLocationLocally(locationId, user) {
   await tx.store.put(updated);
   await tx.done;
   return updated;
+}
+
+export async function readPendingCountQueue(){
+ const db=await getDB();
+ const tx=db.transaction(['group_counts','found_items','locations','deleted_records'],'readonly');
+ const [groups,found,locations,deletes]=await Promise.all(['group_counts','found_items','locations','deleted_records'].map(name=>tx.objectStore(name).index('sync_status').getAll('pending')));
+ await tx.done;
+ return {groups,found,locations,deletes};
+}
+
+export async function currentLocationWrites(sent){
+ const queue=await readPendingCountQueue();
+ const pendingIds=new Set([...queue.groups,...queue.found,...queue.deletes].map(row=>row.location_id).filter(Boolean));
+ return selectCurrentLocationWrites(sent,queue.locations,pendingIds);
 }
 
 export async function listPendingLocations() {

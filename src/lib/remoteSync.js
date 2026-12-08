@@ -1,8 +1,7 @@
 import {
   listPendingDeletedRecords,
-  listPendingFoundItems,
-  listPendingGroupCounts,
-  listPendingLocations,
+  readPendingCountQueue,
+  currentLocationWrites,
   acknowledgeSyncedRows,
   acknowledgeGroupCount,
   rememberGroupConflict,
@@ -226,12 +225,7 @@ async function performPendingSync(user) {
   if (!isSupabaseConfigured) return { ok: false, message: 'Supabase no está configurado.' };
 
   try {
-    const [pendingGroups, pendingFound, pendingLocations, pendingDeletes] = await Promise.all([
-      listPendingGroupCounts(),
-      listPendingFoundItems(),
-      listPendingLocations(),
-      listPendingDeletedRecords()
-    ]);
+    const {groups:pendingGroups,found:pendingFound,locations:pendingLocations,deletes:pendingDeletes}=await readPendingCountQueue();
 
     const foundPayload = pendingFound.map(({ sync_status, ...row }) => ({
       ...row,
@@ -240,9 +234,8 @@ async function performPendingSync(user) {
     }));
 
     const manualLocations = pendingLocations.filter((row) => row.created_from_physical || String(row.id || '').startsWith('loc_found_'));
-    const regularLocations = pendingLocations.filter((row) => !manualLocations.some((manual) => manual.id === row.id));
     const manualLocationPayload = manualLocations.map(stripLocalFields);
-    const regularLocationPayload = regularLocations.map(stripLocalFields);
+
     const foundDeleteIds = pendingDeletes
       .filter((row) => row.table === 'found_items')
       .map((row) => row.record_id)
@@ -261,14 +254,14 @@ async function performPendingSync(user) {
     const syncedGroups = await pushGroupCountsSafely(pendingGroups, user);
     const syncedFound = await upsertInChunks('found_items', foundPayload, { onConflict: 'id' });
     const deletedFound = await deleteInChunks('found_items', foundDeleteIds);
-    // Publicar el estado de ubicaciones ordinarias después de sus conteos.
-    const updatedRegularLocations = await updateInChunks('campaign_locations', regularLocationPayload);
-    const updatedManualLocations = await updateInChunks('campaign_locations', manualLocationPayload);
-    const syncedLocations = updatedManualLocations + updatedRegularLocations;
-
-    await acknowledgeSyncedRows('locations', pendingLocations);
     await acknowledgeSyncedRows('found_items', pendingFound);
     await clearDeletedRecords(pendingDeletes.filter((row) => row.table === 'found_items' && row.record_id).map((row) => row.id));
+    // Releer la cola antes de publicar estados. Si hubo ediciones durante el
+    // envío, conservar esos estados pendientes para la siguiente sincronización.
+    const publishable=await currentLocationWrites(pendingLocations);
+    const syncedLocations=await updateInChunks('campaign_locations',publishable.map(stripLocalFields));
+    await acknowledgeSyncedRows('locations',publishable);
+    const deferredLocations=pendingLocations.length-publishable.length;
 
     const reviewSync = await syncReviewPendingChanges(user);
     const pending = await getPendingInventorySummary();
@@ -277,7 +270,7 @@ async function performPendingSync(user) {
       ok: reviewSync.ok,
       pending: pending.total,
       allConfirmed: reviewSync.ok && pending.total === 0,
-      message: `Envío procesado. Conteos: ${syncedGroups}, nuevos: ${syncedFound}, eliminados: ${deletedFound}, ubicaciones: ${syncedLocations}. ${reviewSync.ok ? reviewSync.message : `Revisión pendiente: ${reviewSync.message}`} Pendientes en el dispositivo: ${pending.total}.`
+      message: `Envío procesado. Conteos: ${syncedGroups}, nuevos: ${syncedFound}, eliminados: ${deletedFound}, ubicaciones: ${syncedLocations}; estados diferidos por cambios o pendientes locales: ${deferredLocations}. ${reviewSync.ok ? reviewSync.message : `Revisión pendiente: ${reviewSync.message}`} Pendientes en el dispositivo: ${pending.total}.`
     };
   } catch (error) {
     return { ok: false, message: error.message };
