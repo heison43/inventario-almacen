@@ -14,7 +14,6 @@ import {
   saveFoundItem,
   patchFoundItem,
   updateGroupCount,
-  updateLocation,
   finalizeLocationLocally
 } from '../lib/db.js';
 import { exportLocalBackup } from '../lib/reconciliation.js';
@@ -197,10 +196,6 @@ export default function CountPage({ user, campaignId, locationId, selectedGroup,
       if(request!==loadRequest.current)return;
       assertCountAssignment(data.location,assignmentScope);
       if(!data.snapshot.length&&!discovered)throw new Error('La base de esta ubicación no está descargada. Conecta el equipo y sincroniza antes de contar.');
-      if(data.location.status==='pendiente'||data.location.status==='asignada'){
-        const updated=await updateLocation(locationId,{status:'en_conteo'},assignmentScope);
-        if(updated)data.location=updated;
-      }
       if(request!==loadRequest.current)return;
       setCampaign(data.campaign);setLocation(data.location);setSnapshotRows(data.snapshot);setGroupCounts(data.counts);setFoundItems(data.found);
     }catch(error){
@@ -454,7 +449,7 @@ export default function CountPage({ user, campaignId, locationId, selectedGroup,
         <input placeholder="Buscar por código, nombre, UM, lote o comentario..." value={query} disabled={quickBusy} onChange={(e) => { if(allowQuickNavigation()){setScannedLabel(null); setQuery(e.target.value);} }} />
       </div>
 
-      <div className="button-row" style={{ flexWrap: 'wrap', marginBlock: 12 }}>
+      <div className="button-row count-mode-controls" style={{ flexWrap: 'wrap', marginBlock: 12 }}>
         <button type="button" className="primary-button" disabled={quickBusy} onClick={() => {if(allowQuickNavigation()) setScannerOpen(true);}}>Escanear QR</button>
         <button type="button" className={countMode==='quick'?'primary-button':'secondary-button'} disabled={quickBusy} aria-pressed={countMode==='quick'} onClick={()=>{if(allowQuickNavigation()){setCountMode('quick');setSelectedRowId(filtered.find(row=>row.count?.physical_qty==null)?.id || filtered[0]?.id || '');}}}>Conteo rápido</button>
         <button type="button" className={countMode==='table'?'primary-button':'secondary-button'} disabled={quickBusy} aria-pressed={countMode==='table'} onClick={()=>{if(allowQuickNavigation())setCountMode('table');}}>Tabla tradicional</button>

@@ -1,4 +1,5 @@
 import { assertCountAssignment } from './groupScope.js';
+import {startAfterSavedCount,summarizeLocationProgress} from './counterProgress.js';
 import { createAccountCacheBinding } from './accountCacheRules.js';
 import { validateQuickCount } from './quickCount.js';
 import { inspectBackup } from './backupInspection.js';
@@ -764,7 +765,9 @@ export async function updateGroupCount(group, changes, scope=null) {
   };
   updated._base_updated_at = current?.sync_status === 'synced' ? (current._base_updated_at || current.updated_at) : current?._base_updated_at ?? null;
   updated.status = getStatusFromDifference(updated.physical_qty, group.system_qty);
+  const started=startAfterSavedCount(location,updated,now);
   await store.put(updated);
+  if(started)await tx.objectStore('locations').put(started);
   await tx.done;
   return updated;
 }
@@ -786,7 +789,9 @@ export async function saveFoundItem(item, scope=null) {
     created_at: item.created_at || new Date().toISOString(),
     updated_at: new Date().toISOString()
   };
+  const started=startAfterSavedCount(location,record,record.updated_at);
   await tx.objectStore('found_items').put(record);
+  if(started)await tx.objectStore('locations').put(started);
   await tx.done;
   return record;
 }
@@ -802,7 +807,9 @@ export async function patchFoundItem(id, changes, scope=null) {
   assertCountAssignment(location,scope);
   if (!location || locationIsClosed(location)) { await tx.done; throw new Error('La ubicación está cerrada o no disponible.'); }
   const updated = { ...current, ...changes, id, sync_status:'pending', updated_at:new Date().toISOString() };
+  const started=startAfterSavedCount(location,updated,updated.updated_at);
   await store.put(updated);
+  if(started)await tx.objectStore('locations').put(started);
   await tx.done;
   return updated;
 }
@@ -883,31 +890,28 @@ export async function readLocationCountBundle(campaignId,locationId) {
   return {campaign,location,snapshot,counts,found};
 }
 
-export async function readCounterDashboardLocal() {
-  const db = await getDB();
-  const tx = db.transaction(['campaigns','locations','group_counts','found_items','deleted_records'],'readonly');
-  const [campaigns,locations,pendingGroups,pendingFound,pendingDeletes] = await Promise.all([
-    tx.objectStore('campaigns').getAll(),
-    tx.objectStore('locations').getAll(),
-    tx.objectStore('group_counts').index('sync_status').getAll('pending'),
-    tx.objectStore('found_items').index('sync_status').getAll('pending'),
-    tx.objectStore('deleted_records').index('sync_status').getAll('pending')
-  ]);
-  await tx.done;
-  const pendingById = new Map();
-  for (const row of [...pendingGroups,...pendingFound,...pendingDeletes]) {
-    if(row.location_id) pendingById.set(row.location_id,(pendingById.get(row.location_id)||0)+1);
-  }
-  const byCampaign = new Map();
-  for (const location of locations) {
-    const pending = (pendingById.get(location.id)||0) + Number(location.sync_status==='pending');
-    const rows = byCampaign.get(location.campaign_id)||[];
-    rows.push({...location,syncState:{pending,synced:pending===0 && location.sync_status==='synced'}});
-    byCampaign.set(location.campaign_id,rows);
-  }
-  return campaigns.sort((a,b)=>String(b.created_at).localeCompare(String(a.created_at))).map(campaign=>({
-    ...campaign,locations:(byCampaign.get(campaign.id)||[]).sort((a,b)=>String(a.location).localeCompare(String(b.location)))
-  }));
+export async function readCounterDashboardLocal(){
+ const db=await getDB();
+ const tx=db.transaction(['campaigns','locations','snapshot','group_counts','found_items','deleted_records'],'readonly');
+ const [campaigns,locations,pendingDeletes]=await Promise.all([
+  tx.objectStore('campaigns').getAll(),tx.objectStore('locations').getAll(),tx.objectStore('deleted_records').index('sync_status').getAll('pending')
+ ]);
+ const campaignMap=new Map(campaigns.map(c=>[c.id,c]));
+ const deletesByLocation=new Map();
+ for(const row of pendingDeletes)if(row.location_id)deletesByLocation.set(row.location_id,(deletesByLocation.get(row.location_id)||0)+1);
+ const byCampaign=new Map();
+ // Bounded memory: load one location at a time, never all snapshots at once.
+ for(const location of locations){
+  const campaign=campaignMap.get(location.campaign_id);if(!campaign)continue;
+  const [snapshot,counts,found]=await Promise.all(['snapshot','group_counts','found_items'].map(name=>tx.objectStore(name).index('location_id').getAll(location.id)));
+  const pending=(deletesByLocation.get(location.id)||0)+Number(location.sync_status==='pending')+[...counts,...found].filter(r=>r.sync_status==='pending').length;
+  const progress=summarizeLocationProgress(location,snapshot,counts,found,buildGroupCountId,campaign.blind_count===true);
+  const rows=byCampaign.get(location.campaign_id)||[];
+  rows.push({...location,progress,syncState:{pending,synced:pending===0&&location.sync_status==='synced'}});
+  byCampaign.set(location.campaign_id,rows);
+ }
+ await tx.done;
+ return campaigns.sort((a,b)=>String(b.created_at).localeCompare(String(a.created_at))).map(campaign=>({...campaign,locations:(byCampaign.get(campaign.id)||[]).sort((a,b)=>String(a.location).localeCompare(String(b.location)))}));
 }
 
 export async function listLocationSyncStates(locationIds = []) {
