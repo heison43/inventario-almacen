@@ -15,3 +15,11 @@ test('ruta privada determinista y metadatos inmutables',()=>{
  assert.equal(photoWasConfirmed({...row,remote_confirmation:{project:'p',sha256:sha}},'p'),true);
  assert.equal(photoWasConfirmed({...row,remote_confirmation:{project:'p',sha256:sha}},'q'),false);
 });
+
+import {evidenceLinkKey,indexEvidence} from '../src/lib/photoRemoteRules.js';
+test('evidencias coinciden por identidad exacta, no solo por código',()=>{
+ const row={campaign_id:'c',location_id:'l',evidence_item_id:'i',material_code:'001',unit:'EA',is_found:false};
+ const photo={...row,item_id:'i',id:'p'};
+ const wrong=[{...photo,id:'a',unit:'KG'},{...photo,id:'b',campaign_id:'c2'},{...photo,id:'d',location_id:'l2'},{...photo,id:'e',is_found:true},{...photo,id:'f',material_code:'002'},{...photo,id:'g',item_id:'other'}];
+ assert.deepEqual(indexEvidence([row],[photo,...wrong]).get(evidenceLinkKey(row)),[photo]);
+});

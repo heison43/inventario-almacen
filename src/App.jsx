@@ -13,6 +13,8 @@ import { getCurrentProfile, signOut } from './lib/authService.js';
 import { getPendingInventorySummary,bindOperationalDatabase,accountCacheEnabled,blockOperationalDatabase } from './lib/db.js';
 import SyncCenterPage from './pages/SyncCenterPage.jsx';
 import InventoryControlPage from './pages/InventoryControlPage.jsx';
+import EvidenceGalleryPage from './pages/EvidenceGalleryPage.jsx';
+import {photoRemoteEnabled,syncPhotoEvidence} from './lib/photoRemote.js';
 import { isSupabaseConfigured,supabase } from './lib/supabaseClient.js';
 import {offlineReopenEnabled,rememberVerifiedOfflineAccess,restoreOfflineAccess,clearOfflineGrant} from './lib/offlineAccess.js';
 import {sdkSessionIdentity,sessionChanged} from './lib/offlineAccessRules.js';
@@ -185,9 +187,17 @@ export default function App() {
       const pushed = await syncPendingChanges(profile);
       if(sessionBlockedRef.current)throw Error('La sesión cambió durante el envío. Revisa pendientes después de volver a ingresar.');
       const pulled = pushed.ok ? await pullFromSupabase(profile) : null;
+      let photoMessage='';
+      if(pushed.ok&&photoRemoteEnabled&&!sessionBlockedRef.current){
+        try{
+          const photos=await syncPhotoEvidence(profile);
+          photoMessage='Fotos: '+photos.confirmed+' enviadas y verificadas, '+photos.already+' confirmadas antes, '+photos.failed.length+' pendientes.';
+          if(photos.failed.length)photoMessage+=' Revisa Fotografías locales para reintentar. '+photos.failed[0].message;
+        }catch(error){photoMessage='Fotografías pendientes de revisión: '+error.message;}
+      }
       const pending = await getPendingInventorySummary();
       const ok = pushed.ok && pulled?.ok !== false && pending.total === 0;
-      setSyncMessage([pushed.message, pulled?.message, 'Pendientes locales: ' + pending.total].filter(Boolean).join(' '));
+      setSyncMessage([pushed.message, pulled?.message, photoMessage, 'Pendientes locales: ' + pending.total].filter(Boolean).join(' '));
       if (ok) setLastSync(new Date().toISOString());
       window.dispatchEvent(new CustomEvent('inventario-sync-completed', { detail: { ok } }));
     } catch (error) {
@@ -241,7 +251,8 @@ export default function App() {
           onBack={() => setView('counter')}
         />
       )}
-      {view === 'reconciliation' && <ReconciliationPage selectedCampaignId={selectedCampaignId} />}
+      {view === 'reconciliation' && <ReconciliationPage user={user} selectedCampaignId={selectedCampaignId} />}
+      {view === 'photo-gallery' && user.role==='admin' && photoRemoteEnabled && <EvidenceGalleryPage user={user}/>}
       {view === 'quick-lookup' && <QuickLookupPage user={user} />}
       {view === 'reference-inventory' && <ReferenceInventoryPage user={user} />}
       {view === 'picking' && <Suspense fallback={<div className="panel-card">Cargando módulo de picking...</div>}><PickingPage user={user} onGoToInventory={() => setView('reference-inventory')} /></Suspense>}

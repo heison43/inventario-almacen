@@ -1,7 +1,7 @@
 import {supabase,isSupabaseConfigured} from './supabaseClient.js';
 import {getCurrentProfile} from './authService.js';
 import {listOwnerEvidence,confirmEvidenceUpload} from './photoEvidence.js';
-import {photoMetadata,matchesPhotoMetadata,photoWasConfirmed} from './photoRemoteRules.js';
+import {photoMetadata,matchesPhotoMetadata,photoWasConfirmed,indexEvidence} from './photoRemoteRules.js';
 
 const env=import.meta.env||{};
 export const photoRemoteEnabled=isSupabaseConfigured&&env.VITE_ENABLE_PHOTO_REMOTE==='true';
@@ -58,10 +58,12 @@ export async function syncPhotoEvidence(user){
   return report;
  });
 }
-export async function listRemoteEvidence(user,{code='',offset=0}={}){
+export async function listRemoteEvidence(user,{code='',campaignId='',location='',offset=0}={}){
  await requireProfile(user,true);
  let query=supabase.from(TABLE).select('*').order('captured_at',{ascending:false}).order('id').range(offset,offset+49);
  if(code.trim())query=query.eq('material_code',code.trim());
+ if(campaignId)query=query.eq('campaign_id',campaignId);
+ if(location.trim())query=query.eq('location',location.trim());
  const {data,error}=await query;
  if(error)throw Error(error.message);
  return data||[];
@@ -70,5 +72,22 @@ export async function readRemoteEvidence(user,row){
  await requireProfile(user,true);
  const actual=await fetchMetadata(row.id);
  if(!actual||actual.object_path!==row.object_path||actual.sha256!==row.sha256)throw Error('La evidencia cambió o no está disponible.');
- return downloadVerified(actual);
+ const blob=await downloadVerified(actual);
+ await requireProfile(user,true);
+ return blob;
+}
+
+export async function listEvidenceForReconciliation(user,rows){
+ await requireProfile(user,true);
+ const ids=[...new Set(rows.map(r=>r.location_id).filter(Boolean))],photos=[];
+ for(let i=0;i<ids.length;i+=40){
+  for(let offset=0;;offset+=500){
+   const {data,error}=await supabase.from(TABLE).select('*').in('location_id',ids.slice(i,i+40)).order('id').range(offset,offset+499);
+   if(error)throw Error(error.message);
+   photos.push(...(data||[]));
+   if(!data||data.length<500)break;
+  }
+ }
+ await requireProfile(user,true);
+ return indexEvidence(rows,photos);
 }

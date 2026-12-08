@@ -1,4 +1,4 @@
-import { BarChart3, Database, ClipboardCheck, ClipboardList, LogOut, Menu, PackageSearch, RefreshCw, Search, ShieldCheck, UploadCloud, Users } from 'lucide-react';
+import { BarChart3, Camera, Database, ClipboardCheck, ClipboardList, LogOut, Menu, PackageSearch, RefreshCw, Search, ShieldCheck, UploadCloud, Users } from 'lucide-react';
 import { useEffect, useState } from 'react';
 
 export default function Layout({ user, view, setView, onLogout, onSync, syncBusy, syncMessage, onlineMode, offlineResumed=false, children }) {
@@ -17,6 +17,7 @@ export default function Layout({ user, view, setView, onLogout, onSync, syncBusy
         { id: 'admin', label: 'Campañas', icon: UploadCloud },
         { id: 'inventory-control', label: 'Control de inventario', icon: BarChart3 },
         { id: 'reconciliation', label: 'Conciliación', icon: BarChart3 },
+        ...(import.meta.env.VITE_ENABLE_PHOTO_REMOTE==='true'&&onlineMode ? [{id:'photo-gallery',label:'Evidencias fotográficas',icon:Camera}] : []),
         { id: 'quick-lookup', label: 'Consulta rápida', icon: Search },
         { id: 'reference-inventory', label: 'Consulta SAP / WMS', icon: Database },
         { id: 'picking', label: 'Picking de ventana', icon: PackageSearch },
@@ -119,6 +120,7 @@ function titleByView(view) {
     'inventory-control': 'Control de inventario general',
     counter: 'Conteo físico',
     reconciliation: 'Conciliación',
+    'photo-gallery': 'Evidencias fotográficas',
     'quick-lookup': 'Consulta rápida',
     'reference-inventory': 'Consulta SAP / WMS',
     picking: 'Picking de ventana',
