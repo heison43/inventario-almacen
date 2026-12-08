@@ -22,7 +22,7 @@ import {
 import { isSupabaseConfigured, supabase } from './supabaseClient.js';
 import { syncReviewPendingChanges } from './reviewService.js';
 import { decideCountWrite, sameCountPayload } from './countConflict.js';
-import { equivalentImportRow,importRowDifferences,isInitialImportLocation,validateImportRelations,validateInitialImportBundle,classifyRecoveredLocation } from './importRetryRules.js';
+import { equivalentImportRow,importRowDifferences,isInitialImportLocation,validateImportRelations,validateInitialImportBundle,classifyRecoveredLocation,readImportRowsByIdentity } from './importRetryRules.js';
 import { planCounterLocationWrite } from './locationWriteRules.js';
 
 const PAGE_SIZE = 1000;
@@ -205,31 +205,30 @@ function allowedLocationsForUser(locations, user) {
 }
 
 async function insertAndVerifyImportRows(table,rows){
- for(const chunk of chunkRows(rows,30)){
-  const {data,error}=await supabase.from(table).select('*').in('id',chunk.map(row=>row.id));
+ const existing=await readExistingImportRows(table,rows);
+ for(const row of rows)if(existing.has(row.id)&&!equivalentImportRow(row,existing.get(row.id)))throw Error(table+': conflicto en '+row.id+' ('+importRowDifferences(row,existing.get(row.id)).join(', ')+'). No se sobrescribió el registro.');
+ const missing=rows.filter(row=>!existing.has(row.id));
+ for(const chunk of chunkRows(missing,30)){
+  const {error}=await supabase.from(table).upsert(chunk,{onConflict:'id',ignoreDuplicates:true});
   if(error)throw Error(table+': '+error.message);
-  const existing=new Map((data||[]).map(row=>[row.id,row]));
-  for(const row of chunk)if(existing.has(row.id)&&!equivalentImportRow(row,existing.get(row.id)))throw Error(table+': conflicto en '+row.id+' ('+importRowDifferences(row,existing.get(row.id)).join(', ')+'). No se sobrescribió el registro.');
-  const missing=chunk.filter(row=>!existing.has(row.id));
-  if(missing.length){
-   const {error:insertError}=await supabase.from(table).upsert(missing,{onConflict:'id',ignoreDuplicates:true});
-   if(insertError)throw Error(table+': '+insertError.message);
-  }
-  const {data:confirmed,error:verifyError}=await supabase.from(table).select('*').in('id',chunk.map(row=>row.id));
-  if(verifyError)throw Error(table+': '+verifyError.message);
-  const byId=new Map((confirmed||[]).map(row=>[row.id,row]));
-  const mismatch=chunk.find(row=>!equivalentImportRow(row,byId.get(row.id)));
-  if(mismatch)throw Error(table+': no se confirmó '+mismatch.id+' ('+importRowDifferences(mismatch,byId.get(mismatch.id)).join(', ')+'). Se conserva pendiente.');
  }
+ const confirmed=await readExistingImportRows(table,rows);
+ const mismatch=rows.find(row=>!equivalentImportRow(row,confirmed.get(row.id)));
+ if(mismatch)throw Error(table+': no se confirmó '+mismatch.id+' ('+importRowDifferences(mismatch,confirmed.get(mismatch.id)).join(', ')+'). Se conserva pendiente.');
 }
 async function readExistingImportRows(table,rows){
- const byId=new Map();
- for(const chunk of chunkRows(rows,30)){
-  const {data,error}=await supabase.from(table).select('*').in('id',chunk.map(row=>row.id));
-  if(error)throw Error(table+': '+error.message);
-  for(const row of data||[])byId.set(row.id,row);
- }
- return byId;
+ return readImportRowsByIdentity(table,rows,{
+  readByLocations:ids=>selectAllByLocationIds(table,ids),
+  readByIds:async ids=>{
+   const remote=[];
+   for(const chunk of chunkRows(ids,30)){
+    const {data,error}=await supabase.from(table).select('*').in('id',chunk);
+    if(error)throw Error(table+': '+error.message);
+    remote.push(...(data||[]));
+   }
+   return remote;
+  }
+ });
 }
 async function verifyExistingImportRows(table,rows){
  const byId=await readExistingImportRows(table,rows);

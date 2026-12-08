@@ -36,3 +36,18 @@ export function classifyRecoveredLocation(local,remote){
  if(equivalentImportRow(initial,remote))return 'pending_assignment';
  throw Error('Ubicación '+local.id+': conflicto con servidor ('+importRowDifferences(local,remote).join(', ')+'). No se sobrescribió el registro.');
 }
+
+// Los IDs de snapshot son JSON serializado (comillas y comas).
+// Nunca pasarlos al filtro PostgREST IN; leer por ubicación y comparar
+// los identificadores originales de forma exacta, sin normalizarlos.
+export async function readImportRowsByIdentity(table,rows,{readByIds,readByLocations}){
+ if(!rows.length)return new Map();
+ const expected=new Set(rows.map(row=>row.id));
+ let remote;
+ if(table==='inventory_snapshot'){
+  const locations=[...new Set(rows.map(row=>row.location_id))];
+  if(locations.some(id=>typeof id!=='string'||!id))throw Error('Base de inventario sin ubicación válida.');
+  remote=await readByLocations(locations);
+ }else remote=await readByIds([...expected]);
+ return new Map(remote.filter(row=>expected.has(row.id)).map(row=>[row.id,row]));
+}
