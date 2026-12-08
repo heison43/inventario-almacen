@@ -2,10 +2,11 @@ import { validateQuickCount } from './quickCount.js';
 import { inspectBackup } from './backupInspection.js';
 import { openDB } from 'idb';
 import { deriveZoneFromLocation, uid, getStatusFromDifference } from './utils.js';
+import { verifyRemoteResolution } from './conflictResolutionRules.js';
 import { samePendingRow, checkClosure, locationIsClosed, selectCurrentLocationWrites } from './countIntegrity.js';
 
 const DB_NAME = 'inventario-almacen-db';
-const DB_VERSION = 11;
+const DB_VERSION = 12;
 
 export const DEFAULT_LOCAL_USERS = [
   { id: 'usr_admin_demo', name: 'Heison Yepes', email: 'heison@empresa.com', role: 'admin', active: true, sync_status: 'local' },
@@ -53,6 +54,10 @@ function createBaseStores(db, transaction) {
   ensureIndex(groupCounts, 'location_id', 'location_id');
   ensureIndex(groupCounts, 'material_code', 'material_code');
   ensureIndex(groupCounts, 'sync_status', 'sync_status');
+
+  const resolutionHistory = getOrCreateStore(db, transaction, 'count_resolution_history', { keyPath: 'id' });
+  ensureIndex(resolutionHistory, 'sync_status', 'sync_status');
+  ensureIndex(resolutionHistory, 'campaign_id', 'campaign_id');
 
   const foundItems = getOrCreateStore(db, transaction, 'found_items', { keyPath: 'id' });
   ensureIndex(foundItems, 'campaign_id', 'campaign_id');
@@ -640,8 +645,43 @@ export async function listGroupConflicts() {
   return pending.filter(row => row._sync_conflict).map(row => {
     let detail;
     try { detail = JSON.parse(row._sync_conflict); } catch { detail = {reason:'Conflicto sin detalle disponible',remote:null}; }
-    return { id:row.id, material_code:row.material_code, material_name:row.material_name, location:row.location, physical_qty:row.physical_qty, condition_qty:row.condition_qty, material_condition:row.material_condition, comment:row.comment, counted_by:row.counted_by, counted_at:row.counted_at, ...detail };
+    return { id:row.id, campaign_id:row.campaign_id, location_id:row.location_id, localRevision:row.updated_at, conflictSignature:row._sync_conflict, material_code:row.material_code, material_name:row.material_name, location:row.location, physical_qty:row.physical_qty, condition_qty:row.condition_qty, material_condition:row.material_condition, comment:row.comment, counted_by:row.counted_by, counted_at:row.counted_at, ...detail };
   });
+}
+
+export async function readConflictForResolution(id,revision,signature){
+ const db=await getDB();
+ const row=await db.get('group_counts',id);
+ if(!row||row.sync_status!=='pending'||!row._sync_conflict||row.updated_at!==revision||row._sync_conflict!==signature)throw Error('El conflicto cambió. Actualiza la comparación.');
+ return row;
+}
+
+export async function acceptRemoteCountLocally(expected,remote,user,reason){
+ if(user?.role!=='admin'||!user.id||!user.email)throw Error('Se requiere administrador validado.');
+ const db=await getDB();
+ const tx=db.transaction(['campaigns','locations','snapshot','group_counts','count_resolution_history'],'readwrite');
+ try{
+  const [current,location,campaign,snapshot]=await Promise.all([
+   tx.objectStore('group_counts').get(expected.id),
+   tx.objectStore('locations').get(expected.location_id),
+   tx.objectStore('campaigns').get(expected.campaign_id),
+   tx.objectStore('snapshot').index('location_id').getAll(expected.location_id)
+  ]);
+  const rows=snapshot.filter(row=>buildGroupCountId(row)===expected.id);
+  if(!rows.length||rows.some(row=>!Number.isFinite(Number(row.system_qty))))throw Error('No hay base válida para verificar el conteo.');
+  const systemQty=rows.reduce((sum,row)=>sum+Number(row.system_qty),0);
+  verifyRemoteResolution({current,expected,remote,location,campaign,systemQty,reason});
+  const archive={id:uid('resolution'),campaign_id:current.campaign_id,location_id:current.location_id,material_code:current.material_code,count_id:current.id,decision:'accept_remote_local',reason:String(reason).trim(),resolved_by:user.email,resolved_by_id:user.id,resolved_at:new Date().toISOString(),local_before:current,remote_observed:remote,sync_status:'local'};
+  await tx.objectStore('count_resolution_history').add(archive);
+  await tx.objectStore('group_counts').put({...remote,_base_updated_at:remote.updated_at,sync_status:'synced'});
+  await tx.done;
+  return archive;
+ }catch(error){try{tx.abort();}catch{}try{await tx.done;}catch{}throw error;}
+}
+
+export async function listCountResolutionHistory(){
+ const db=await getDB();
+ return (await db.getAll('count_resolution_history')).sort((a,b)=>b.resolved_at.localeCompare(a.resolved_at));
 }
 
 export async function acknowledgeGroupCount(sent, remote) {
@@ -938,7 +978,7 @@ export async function clearDeletedRecords(ids) {
 export const OPERATIONAL_STORES = [
   'campaigns', 'locations', 'snapshot', 'counts', 'group_counts', 'found_items',
   'deleted_records', 'review_batches', 'review_items', 'review_wms_stock',
-  'review_recounts', 'review_recount_lines'
+  'review_recounts', 'review_recount_lines', 'count_resolution_history'
 ];
 
 export async function getPendingInventorySummary() {
@@ -1056,7 +1096,7 @@ export async function getLocalCampaignWork(campaignId) {
 
 export async function clearLocalDatabase() {
   const db = await getDB();
-  const stores = ['campaigns', 'locations', 'snapshot', 'counts', 'group_counts', 'found_items', 'deleted_records', 'review_batches', 'review_items', 'review_wms_stock', 'review_recounts', 'review_recount_lines'];
+  const stores = ['campaigns', 'locations', 'snapshot', 'counts', 'group_counts', 'found_items', 'deleted_records', 'review_batches', 'review_items', 'review_wms_stock', 'review_recounts', 'review_recount_lines', 'count_resolution_history'];
   const tx = db.transaction(stores, 'readwrite');
   await Promise.all(stores.map((store) => tx.objectStore(store).clear()));
   await tx.done;

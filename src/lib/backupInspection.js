@@ -3,6 +3,7 @@ import { sameCountPayload } from './countConflict.js';
 export function inspectBackup(backup) {
   if (!backup || backup.format !== 'inventario-almacen-operational-backup' || backup.version !== 1 || !backup.stores || typeof backup.stores !== 'object') throw new Error('Formato de respaldo no reconocido.');
   const names = ['campaigns','locations','snapshot','counts','group_counts','found_items','deleted_records','review_batches','review_items','review_wms_stock','review_recounts','review_recount_lines'];
+  if(backup.stores.count_resolution_history!==undefined)names.push('count_resolution_history');
   const result = {};
   for (const name of names) {
     const rows = backup.stores[name];
