@@ -39,3 +39,24 @@
 
 ## Evidencia y condición de salida
 Registrar fecha, versión (SHA), dispositivo, navegador, grupo, entrada ficticia, resultado esperado/observado y evidencia. Estados: pendiente, aprobado, fallido, bloqueado. Ninguna prueba real se considera ejecutada por existir en este documento. Resolver defectos críticos de pérdida de datos, autorización, duplicados y cierres antes de aprobar. Mantener copia de respaldos y plan de reversión. No autorizar producción hasta validar entorno real con supervisor.
+
+
+## Instalación inicial reproducible (base vacía de pruebas)
+La consulta de metadatos de producción del 7 de diciembre de 2026 confirmó las 12 tablas operativas y la vista de conciliación, sin registro de migraciones ni ramas de desarrollo. No se copiaron datos ni se modificó producción. Las funciones de rol y asignación requeridas existen. La vista actual agrupa por código sin UM, a diferencia de la aplicación local; la corrección propuesta conserva su estructura.
+
+Ejecutar los archivos siguientes en orden **únicamente en un proyecto nuevo y vacío**. No ejecutar los fixtures de tests en Supabase. El flujo de CI utiliza esta secuencia con Auth/Storage simulados.
+
+1. `supabase/schema.sql`
+2. `supabase/migration_v8_export_finish_zone_cards.sql`
+3. `supabase/migration_v10_plantilla_oficial.sql`
+4. `supabase/migration_v20_counter_found_locations.sql`
+5. `supabase/migration_v23_review_differences.sql`
+6. `supabase/migration_v24_multilocation_counter_review.sql`
+7. `docs/sql/preparacion-permisos-pruebas.sql`
+8. `docs/sql/propuesta-conteo-ciego.sql`
+9. `docs/sql/propuesta-equipos-inventario.sql`
+10. `docs/sql/propuesta-evidencias-privadas.sql`
+11. `docs/sql/propuesta-conciliacion-unidades.sql`
+12. `docs/sql/propuesta-proteccion-cierre.sql`
+
+Crear el bucket privado indicado en la propuesta de evidencias y verificar permisos efectivos, políticas preexistentes, Data API y advisors. Después crear usuarios de prueba en Authentication y asignar el primer perfil admin usando el UUID real de ese usuario; no copiar usuarios de producción. Configurar origen separado de Vercel con clave pública y referencia del proyecto nuevo. Las pruebas de CI no validan OAuth, archivos reales, sesiones concurrentes ni privilegios efectivos de Supabase. No se autoriza despliegue productivo.

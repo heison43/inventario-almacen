@@ -30,12 +30,12 @@ jobs:
           --health-retries 10
     steps:
       - uses: actions/checkout@v4
-      - name: Validar esquema y protección de cierre
+      - name: Validar instalación completa y pilotos
         env:
           DB_CONTAINER: ${{ job.services.postgres.id }}
         run: |
           set -euo pipefail
-          for file in tests/sql/auth-fixture.sql supabase/schema.sql supabase/migration_v20_counter_found_locations.sql docs/sql/propuesta-proteccion-cierre.sql tests/sql/closure-guard.sql; do
+          for file in tests/sql/auth-fixture.sql tests/sql/storage-fixture.sql supabase/schema.sql supabase/migration_v8_export_finish_zone_cards.sql supabase/migration_v10_plantilla_oficial.sql supabase/migration_v20_counter_found_locations.sql supabase/migration_v23_review_differences.sql supabase/migration_v24_multilocation_counter_review.sql docs/sql/preparacion-permisos-pruebas.sql docs/sql/propuesta-conteo-ciego.sql docs/sql/propuesta-equipos-inventario.sql docs/sql/propuesta-evidencias-privadas.sql docs/sql/propuesta-conciliacion-unidades.sql docs/sql/propuesta-proteccion-cierre.sql tests/sql/closure-guard.sql tests/sql/pilots.sql; do
             echo "Validando $file"
             docker exec -i "$DB_CONTAINER" psql -U postgres -d postgres -v ON_ERROR_STOP=1 < "$file"
           done
