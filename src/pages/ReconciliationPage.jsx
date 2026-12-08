@@ -1,9 +1,10 @@
 import { ChevronLeft, ChevronRight, Download, RefreshCw, Search } from 'lucide-react';
-import { useDeferredValue, useEffect, useMemo, useState } from 'react';
+import { useDeferredValue, useEffect, useMemo, useRef, useState } from 'react';
 import { listCampaigns, listLocations } from '../lib/db.js';
 import { buildReconciliation, exportReconciliationXlsx } from '../lib/reconciliation.js';
 import { findLocationDifferences } from '../lib/locationDifferences.js';
 import { summarizeInventory } from '../lib/inventoryMetrics.js';
+import { exportInventoryAnalysisXlsx } from '../lib/analysisExport.js';
 import { formatNumber, statusLabel } from '../lib/utils.js';
 import { isSupabaseConfigured } from '../lib/supabaseClient.js';
 import { pullFromSupabase } from '../lib/remoteSync.js';
@@ -15,6 +16,8 @@ export default function ReconciliationPage({ selectedCampaignId }) {
   const [campaignMode, setCampaignMode] = useState(selectedCampaignId ? 'selected' : 'all');
   const [selectedCampaignIds, setSelectedCampaignIds] = useState(selectedCampaignId ? [selectedCampaignId] : []);
   const [rows, setRows] = useState([]);
+  const [loadedSelection,setLoadedSelection]=useState(null);
+  const reconciliationRequest=useRef(0);
   const [summary, setSummary] = useState({});
   const [statusFilter, setStatusFilter] = useState('todos');
   const [locationFilter, setLocationFilter] = useState('todos');
@@ -44,7 +47,8 @@ export default function ReconciliationPage({ selectedCampaignId }) {
   }, [campaignMode, campaigns, selectedCampaignIds]);
 
   useEffect(() => {
-    if (campaigns.length) loadReconciliation(activeCampaignIds, campaigns);
+    loadReconciliation(activeCampaignIds, campaigns);
+    return ()=>{reconciliationRequest.current++;};
   }, [campaigns, activeCampaignIds.join('|')]);
 
   useEffect(() => {
@@ -65,11 +69,15 @@ export default function ReconciliationPage({ selectedCampaignId }) {
   }
 
   async function loadReconciliation(ids = activeCampaignIds, sourceCampaigns = campaigns) {
+    const request=++reconciliationRequest.current;
     const validIds = (ids || []).filter(Boolean);
+    setLoadedSelection(null);
+    setRows([]);setSummary(emptySummary());setLocations([]);
     if (!validIds.length) {
       setRows([]);
       setSummary(emptySummary());
       setLocations([]);
+      setLoading(false);
       return;
     }
 
@@ -80,6 +88,7 @@ export default function ReconciliationPage({ selectedCampaignId }) {
 
       // Se procesa campaña por campaña para evitar picos de memoria en celulares.
       for (const id of validIds) {
+        if(request!==reconciliationRequest.current)return;
         const [result, campaignLocations] = await Promise.all([
           buildReconciliation(id),
           listLocations(id)
@@ -109,15 +118,17 @@ export default function ReconciliationPage({ selectedCampaignId }) {
         emptySummary()
       );
 
+      if(request!==reconciliationRequest.current)return;
       setRows(allRows);
+      setLoadedSelection(validIds.join('|'));
       setSummary(nextSummary);
       setLocations(uniqueLocations);
       setLocationFilter('todos');
       setCurrentPage(1);
     } catch (error) {
-      setMessage(error?.message || 'No fue posible construir la conciliación local.');
+      if(request===reconciliationRequest.current)setMessage(error?.message || 'No fue posible construir la conciliación local.');
     } finally {
-      setLoading(false);
+      if(request===reconciliationRequest.current)setLoading(false);
     }
   }
 
@@ -159,6 +170,7 @@ export default function ReconciliationPage({ selectedCampaignId }) {
     setSelectedCampaignIds(ids);
   }
 
+  const selectionReady=loadedSelection===activeCampaignIds.join('|')&&!loading&&!refreshing;
   const filteredRows = useMemo(() => {
     const q = deferredQuery.trim().toLowerCase();
     return rows.filter((row) => {
@@ -203,9 +215,10 @@ export default function ReconciliationPage({ selectedCampaignId }) {
           <button className="secondary-button" onClick={refreshFromSupabase} disabled={refreshing || loading}>
             <RefreshCw size={16} /> {refreshing ? 'Actualizando base...' : 'Actualizar base'}
           </button>
-          <button className="primary-button" onClick={() => exportReconciliationXlsx(filteredRows)} disabled={!filteredRows.length}>
+          <button className="primary-button" onClick={() => exportReconciliationXlsx(filteredRows)} disabled={!selectionReady||!filteredRows.length}>
             <Download size={16} /> Exportar Excel
           </button>
+          <button type="button" className="secondary-button" disabled={!selectionReady||!rows.length} onClick={()=>{try{exportInventoryAnalysisXlsx(rows,campaigns.filter(c=>activeCampaignIds.includes(c.id)));}catch(error){setMessage('No se pudo exportar el análisis: '+error.message);}}}><Download size={16}/> Exportar análisis</button>
         </div>
       </div>
 
@@ -280,7 +293,7 @@ export default function ReconciliationPage({ selectedCampaignId }) {
       <details className="assignment-panel" open={metricsOpen} onToggle={e=>setMetricsOpen(e.currentTarget.open)}>
         <summary>Indicadores de exactitud y novedades</summary>
         <p>Resultados de todas las campañas seleccionadas, sin aplicar los filtros de la tabla. Cada registro esperado corresponde a código + UM + ubicación + campaña. Se usan las cantidades originales, sin compensar faltantes con sobrantes.</p>
-        {metricsOpen&&metrics&&<>
+        {metricsOpen&&metrics&&selectionReady&&<>
           <div className="stats-grid">
             <div className="stat-card"><span>Exactitud de registros contados</span><strong>{pct(metrics.total.accuracy)}</strong></div>
             <div className="stat-card"><span>Cobertura de conteo</span><strong>{pct(metrics.total.coverage)}</strong></div>
@@ -308,7 +321,7 @@ export default function ReconciliationPage({ selectedCampaignId }) {
         <summary>Analizar posibles diferencias de ubicación</summary>
         <p>Busca faltantes y sobrantes del mismo código y UM en distintas ubicaciones de una misma campaña y almacén. Usa todos los registros de las campañas seleccionadas, independientemente del filtro de la tabla.</p>
         <p>Es una hipótesis para reconteo, no una confirmación de traslado ni de existencias. La copia puede contener conteos locales sin sincronizar. No se comparan cortes de campañas diferentes.</p>
-        {analysisOpen && <>
+        {analysisOpen && selectionReady && <>
           <p><strong>{locationDifferences.length}</strong> códigos/UM con posibles compensaciones · {locationDifferences.filter(r=>r.balanced).length} con saldo neto cero en datos disponibles y sin conteos pendientes observados.</p>
           {locationDifferences.slice((safeAnalysisPage-1)*25,safeAnalysisPage*25).map(item=><div key={item.key} className="info-box">
             <strong>{item.material_code} · {item.unit} · {item.material_name}</strong>
