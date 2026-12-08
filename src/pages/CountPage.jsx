@@ -116,7 +116,7 @@ function groupSnapshotRows(snapshots, groupCounts, foundItems) {
   return [...groups, ...foundGroups].sort((a, b) => `${a.material_code}-${a.material_name}`.localeCompare(`${b.material_code}-${b.material_name}`));
 }
 
-export default function CountPage({ user, campaignId, locationId, selectedGroup, onBack, navigationGuard }) {
+export default function CountPage({ user, campaignId, locationId, selectedGroup, onBack, navigationGuard, offlineResumed=false }) {
   const assignmentScope={user,group:selectedGroup};
   const [campaign, setCampaign] = useState(null);
   const [location, setLocation] = useState(null);
@@ -188,7 +188,7 @@ export default function CountPage({ user, campaignId, locationId, selectedGroup,
       if(request!==loadRequest.current)return;
       assertCountAssignment(data.location,assignmentScope);
       const discovered=data.location.created_from_physical||String(locationId).startsWith('loc_found_');
-      if(!data.snapshot.length&&!discovered&&isSupabaseConfigured&&navigator.onLine){
+      if(!data.snapshot.length&&!discovered&&!offlineResumed&&isSupabaseConfigured&&navigator.onLine){
         const pulled=await pullLocationFromSupabase(locationId);
         if(request!==loadRequest.current)return;
         if(!pulled.ok)throw new Error('No se pudo descargar la base: '+pulled.message);

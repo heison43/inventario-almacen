@@ -14,7 +14,7 @@ function groupClass(group) {
   return match ? `group-${match[1]}` : 'group-none';
 }
 
-export default function CounterDashboard({ user, onOpenCount }) {
+export default function CounterDashboard({ user, onOpenCount, offlineResumed=false }) {
   const [campaigns, setCampaigns] = useState([]);
   const refreshRequest=useRef(0);
   const [counters, setCounters] = useState([]);
@@ -56,7 +56,7 @@ export default function CounterDashboard({ user, onOpenCount }) {
     setLoading(true);
     let remoteMessage='';
     try {
-      if (remote && isSupabaseConfigured && navigator.onLine) {
+      if (remote && !offlineResumed && isSupabaseConfigured && navigator.onLine) {
         const pulled = await pullFromSupabase(user);
         remoteMessage=pulled.ok?pulled.message:'Aviso Supabase: '+pulled.message;
       }

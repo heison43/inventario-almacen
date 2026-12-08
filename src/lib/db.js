@@ -12,6 +12,8 @@ const DB_VERSION = 12;
 const env=import.meta.env||{};
 export const accountCacheEnabled=env.VITE_ENABLE_ACCOUNT_CACHE==='true'&&Boolean(env.VITE_SUPABASE_URL&&env.VITE_SUPABASE_ANON_KEY);
 let accountBinding=null;
+let accountAccessBlocked=false;
+export function blockOperationalDatabase(){if(accountCacheEnabled)accountAccessBlocked=true;}
 
 export const DEFAULT_LOCAL_USERS = [
   { id: 'usr_admin_demo', name: 'Heison Yepes', email: 'heison@empresa.com', role: 'admin', active: true, sync_status: 'local' },
@@ -131,11 +133,13 @@ export function openOperationalDatabase(name){
 // durante una instancia de la aplicación.
 export async function bindOperationalDatabase(profile){
   if(!accountCacheEnabled)return;
+  if(accountAccessBlocked)throw Error('La sesión cambió. Vuelve a abrir la aplicación.');
   if(!accountBinding)accountBinding=createAccountCacheBinding({projectUrl:env.VITE_SUPABASE_URL,legacyName:DB_NAME,stores:OPERATIONAL_STORES,openDatabase:openOperationalDatabase});
   return accountBinding.bind(profile);
 }
 
 export async function getDB() {
+  if(accountAccessBlocked)throw Error('La sesión cambió. Vuelve a abrir la aplicación.');
   if(accountCacheEnabled&&!accountBinding?.name)throw Error('La cuenta aún no tiene una base operativa validada.');
   return openOperationalDatabase(accountCacheEnabled?accountBinding.name:DB_NAME);
 }

@@ -1,7 +1,7 @@
 import { BarChart3, Database, ClipboardCheck, ClipboardList, LogOut, Menu, PackageSearch, RefreshCw, Search, ShieldCheck, UploadCloud, Users } from 'lucide-react';
 import { useEffect, useState } from 'react';
 
-export default function Layout({ user, view, setView, onLogout, onSync, syncBusy, syncMessage, onlineMode, children }) {
+export default function Layout({ user, view, setView, onLogout, onSync, syncBusy, syncMessage, onlineMode, offlineResumed=false, children }) {
   const [open, setOpen] = useState(false);
   const [syncing, setSyncing] = useState(false);
   const [networkAvailable, setNetworkAvailable] = useState(() => navigator.onLine);
@@ -12,7 +12,7 @@ export default function Layout({ user, view, setView, onLogout, onSync, syncBusy
     return () => { window.removeEventListener('online', refresh); window.removeEventListener('offline', refresh); };
   }, []);
 
-  const nav = user.role === 'admin'
+  const nav = offlineResumed ? [{id:'counter',label:'Conteo',icon:ClipboardList},{id:'sync-center',label:'Centro de sincronización',icon:RefreshCw}] : user.role === 'admin'
     ? [
         { id: 'admin', label: 'Campañas', icon: UploadCloud },
         { id: 'inventory-control', label: 'Control de inventario', icon: BarChart3 },
@@ -102,7 +102,7 @@ export default function Layout({ user, view, setView, onLogout, onSync, syncBusy
               <RefreshCw size={16} /> {syncing || syncBusy ? 'Sincronizando...' : 'Sincronizar'}
             </button>
             <span className={`connection-pill ${onlineMode && networkAvailable ? 'online' : ''}`}>
-              {onlineMode ? (networkAvailable ? 'Red disponible · sincronización manual' : 'Sin conexión · trabajo local') : 'Modo local / offline listo'}
+              {offlineResumed?'Sesión local · requiere validación en línea':onlineMode ? (networkAvailable ? 'Red disponible · sincronización manual' : 'Sin conexión · trabajo local') : 'Modo local / offline listo'}
             </span>
           </div>
         </header>

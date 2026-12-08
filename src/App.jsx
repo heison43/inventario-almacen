@@ -10,10 +10,12 @@ import ReferenceInventoryPage from './pages/ReferenceInventoryPage.jsx';
 import DifferenceReviewPage from './pages/DifferenceReviewPage.jsx';
 import UsersPage from './pages/UsersPage.jsx';
 import { getCurrentProfile, signOut } from './lib/authService.js';
-import { getPendingInventorySummary,bindOperationalDatabase,accountCacheEnabled } from './lib/db.js';
+import { getPendingInventorySummary,bindOperationalDatabase,accountCacheEnabled,blockOperationalDatabase } from './lib/db.js';
 import SyncCenterPage from './pages/SyncCenterPage.jsx';
 import InventoryControlPage from './pages/InventoryControlPage.jsx';
-import { isSupabaseConfigured } from './lib/supabaseClient.js';
+import { isSupabaseConfigured,supabase } from './lib/supabaseClient.js';
+import {offlineReopenEnabled,rememberVerifiedOfflineAccess,restoreOfflineAccess,clearOfflineGrant} from './lib/offlineAccess.js';
+import {sdkSessionIdentity,sessionChanged} from './lib/offlineAccessRules.js';
 import { pullFromSupabase, syncPendingChanges } from './lib/remoteSync.js';
 
 const USER_KEY = 'inventario-almacen-user';
@@ -31,15 +33,30 @@ export default function App() {
   const syncLock = useRef(false);
   const countNavigationGuard = useRef(null);
   const backgroundPull=useRef(null);
+  const [offlineResumed,setOfflineResumed]=useState(false);
+  const [sessionBlocked,setSessionBlocked]=useState(false);
+  const sessionIdentity=useRef(null);
+  const sessionBlockedRef=useRef(false);
+  function lockSession(){
+    sessionBlockedRef.current=true;clearOfflineGrant();blockOperationalDatabase();setSessionBlocked(true);
+  }
+  useEffect(()=>{
+    if(!accountCacheEnabled)return;
+    const {data}=supabase.auth.onAuthStateChange((event,session)=>{
+      if(event==='SIGNED_OUT')clearOfflineGrant();
+      if(sessionChanged(sessionIdentity.current,event,sdkSessionIdentity(session)))lockSession();
+    });
+    return()=>data.subscription.unsubscribe();
+  },[]);
 
   // La validación de la sesión es lo único que bloquea la pantalla inicial.
   // La descarga de campañas puede tardar mucho; se ejecuta después de abrir.
   function refreshInBackground(profile, isCurrent = () => true) {
-    if (!isSupabaseConfigured || !profile) return;
+    if (!isSupabaseConfigured || !profile || sessionBlockedRef.current) return;
 
     // No esperamos aquí: la interfaz ya puede utilizar la copia en IndexedDB.
     const operation=Promise.resolve()
-      .then(() => pullFromSupabase(profile))
+      .then(() => sessionBlockedRef.current?{ok:false,message:'Sesión modificada'}:pullFromSupabase(profile))
       .then((result) => {
         if (!isCurrent()) return;
         if (!result.ok) setSyncMessage(`Aviso de sincronización: ${result.message}`);
@@ -58,17 +75,31 @@ export default function App() {
     async function init() {
       try {
         if (isSupabaseConfigured) {
+          if(offlineReopenEnabled&&navigator.onLine===false){
+            const restored=await restoreOfflineAccess();
+            if(!active)return;
+            if(!restored)throw Error('No hay una sesión local vigente. Conéctate para validar tu cuenta. Tus registros guardados se conservan.');
+            await bindOperationalDatabase(restored.profile);
+            if(!active||sessionBlockedRef.current)return;
+            sessionIdentity.current=restored.identity;
+            setOfflineResumed(true);setUser(restored.profile);setView('counter');
+            setSyncMessage('Sesión recuperada sin conexión. Solo conteo y respaldo local. Cuando vuelva la red, pulsa Sincronizar para validar tu cuenta.');
+            return;
+          }
           const profile = await getCurrentProfile();
           if (!active) return;
           if (profile) {
             await bindOperationalDatabase(profile);
-            if(!active)return;
+            const identity=await rememberVerifiedOfflineAccess(profile);
+            if(!active||sessionBlockedRef.current)return;
+            sessionIdentity.current=identity||{userId:profile.id};
             setUser(profile);
             setView(profile.role === 'admin' ? 'admin' : 'counter');
             setBooting(false); // Abrir antes de descargar el inventario remoto.
             refreshInBackground(profile, () => active);
             return;
           }
+          clearOfflineGrant();
         } else {
           const stored = localStorage.getItem(USER_KEY);
           if (stored && active) {
@@ -78,7 +109,7 @@ export default function App() {
           }
         }
       } catch (error) {
-        if (active) setSyncMessage(error.message);
+        if (active){if(navigator.onLine)clearOfflineGrant();setSyncMessage(error.message);}
       } finally {
         if (active) setBooting(false);
       }
@@ -89,7 +120,14 @@ export default function App() {
   }, []);
 
   async function handleLogin(data) {
-    if(isSupabaseConfigured)await bindOperationalDatabase(data);
+    if(isSupabaseConfigured){
+      if(!data)throw Error('No se confirmó el perfil de la cuenta.');
+      await bindOperationalDatabase(data);
+      const identity=await rememberVerifiedOfflineAccess(data);
+      if(sessionBlockedRef.current)throw Error('La sesión cambió. Vuelve a abrir la aplicación.');
+      sessionIdentity.current=identity||{userId:data.id};
+      setOfflineResumed(false);
+    }
     if (!isSupabaseConfigured) {
       localStorage.setItem(USER_KEY, JSON.stringify(data));
     }
@@ -112,6 +150,7 @@ export default function App() {
       }
       if (isSupabaseConfigured && !navigator.onLine) { setSyncMessage('Conecta el dispositivo para cerrar sesión de forma segura.'); return; }
       if (isSupabaseConfigured) {
+        clearOfflineGrant();
         const warning = await signOut();
         if (warning) setSyncMessage('La sesión local se cerró, pero el servidor no confirmó la revocación: ' + warning.message);
       }
@@ -124,7 +163,7 @@ export default function App() {
   }
 
   async function handleSync() {
-    if (!user || syncLock.current || !isSupabaseConfigured) return;
+    if (!user || syncLock.current || !isSupabaseConfigured || sessionBlockedRef.current) return;
     if (countNavigationGuard.current?.hasDraft()) { setSyncMessage('Guarda o descarta el borrador de conteo rápido antes de sincronizar.'); return; }
     if (!navigator.onLine) { setSyncMessage('Sin red. Los cambios permanecen en el dispositivo.'); return; }
     syncLock.current = true;
@@ -134,9 +173,17 @@ export default function App() {
       // Revalidar la cuenta antes de enviar; no confiar en un perfil local antiguo.
       const profile = await getCurrentProfile();
       if (!profile || profile.id !== user.id || profile.role !== user.role) {
+        if(accountCacheEnabled)lockSession();
         throw new Error('La sesión ya no es válida para este usuario. No se enviaron registros.');
       }
+      if(sessionBlockedRef.current)throw Error('La sesión cambió. No se iniciará el envío.');
+      const identity=await rememberVerifiedOfflineAccess(profile);
+      if(sessionBlockedRef.current|| (offlineResumed&&!identity))throw Error('No se confirmó la identidad de la sesión. No se enviaron registros.');
+      if(identity&&sessionChanged(sessionIdentity.current,'SIGNED_IN',identity)){lockSession();throw Error('La sesión cambió. No se enviaron registros.');}
+      if(identity)sessionIdentity.current=identity;
+      setOfflineResumed(false);
       const pushed = await syncPendingChanges(profile);
+      if(sessionBlockedRef.current)throw Error('La sesión cambió durante el envío. Revisa pendientes después de volver a ingresar.');
       const pulled = pushed.ok ? await pullFromSupabase(profile) : null;
       const pending = await getPendingInventorySummary();
       const ok = pushed.ok && pulled?.ok !== false && pending.total === 0;
@@ -162,6 +209,7 @@ export default function App() {
     setView('reconciliation');
   }
 
+  if(sessionBlocked)return <div className="loading-screen"><div><h2>Sesión modificada</h2><p>Por seguridad se bloqueó el acceso. Los conteos guardados siguen en su base local. Los borradores no guardados podrían perderse.</p><button type="button" className="primary-button" onClick={()=>window.location.reload()}>Volver a abrir la aplicación</button></div></div>;
   if (booting) return <div className="loading-screen">Cargando Inventario Almacén...</div>;
   if (!user) return <LoginPage onLogin={handleLogin} initialError={syncMessage} />;
 
@@ -169,17 +217,18 @@ export default function App() {
     <Layout
       user={user}
       view={view}
-      setView={(next) => { if (countNavigationGuard.current && !countNavigationGuard.current.allowNavigation()) return; setView(next); setCountTarget(null); }}
+      setView={(next) => { if(offlineResumed&&!['counter','sync-center','count'].includes(next))return; if (countNavigationGuard.current && !countNavigationGuard.current.allowNavigation()) return; setView(next); setCountTarget(null); }}
       onLogout={handleLogout}
       onSync={handleSync}
       syncBusy={syncBusy}
       syncMessage={syncMessage}
       onlineMode={isSupabaseConfigured}
+      offlineResumed={offlineResumed}
     >
       {view === 'sync-center' && <SyncCenterPage user={user} onSync={handleSync} syncBusy={syncBusy} lastSync={lastSync} onlineMode={isSupabaseConfigured} />}
       {view === 'inventory-control' && user.role === 'admin' && <InventoryControlPage onOpenReconciliation={openReconciliation} />}
       {view === 'admin' && <AdminDashboard user={user} onOpenReconciliation={openReconciliation} />}
-      {view === 'counter' && <CounterDashboard user={user} onOpenCount={openCount} />}
+      {view === 'counter' && <CounterDashboard user={user} onOpenCount={openCount} offlineResumed={offlineResumed} />}
       {view === 'count' && countTarget && (
         <CountPage
           key={countTarget.campaignId+':'+countTarget.locationId}
@@ -188,6 +237,7 @@ export default function App() {
           campaignId={countTarget.campaignId}
           locationId={countTarget.locationId}
           selectedGroup={countTarget.group}
+          offlineResumed={offlineResumed}
           onBack={() => setView('counter')}
         />
       )}
