@@ -1,3 +1,4 @@
+import { assertCountAssignment } from './groupScope.js';
 import { validateQuickCount } from './quickCount.js';
 import { inspectBackup } from './backupInspection.js';
 import { openDB } from 'idb';
@@ -301,11 +302,12 @@ export async function getLocation(id) {
   return db.get('locations', id);
 }
 
-export async function updateLocation(id, changes) {
+export async function updateLocation(id, changes, scope=null) {
   const db = await getDB();
   const tx = db.transaction('locations', 'readwrite');
   const current = await tx.store.get(id);
   if (!current) { await tx.done; return null; }
+  assertCountAssignment(current,scope);
   if (locationIsClosed(current) && changes.status && !locationIsClosed({status:changes.status})) { await tx.done; return current; }
   const updated = {
     ...current,
@@ -393,12 +395,13 @@ export async function createDiscoveredLocation({ campaign, location, assignedGro
 }
 
 // Cierre local atómico: valida el estado persistido, no las filas de la pantalla.
-export async function finalizeLocationLocally(locationId) {
+export async function finalizeLocationLocally(locationId,scope=null) {
   const db = await getDB();
   const tx = db.transaction(['locations', 'snapshot', 'group_counts', 'found_items'], 'readwrite');
   const store = tx.objectStore('locations');
   const location = await store.get(locationId);
   if (!location) { await tx.done; throw new Error('Ubicación no disponible.'); }
+  assertCountAssignment(location,scope);
   if (locationIsClosed(location)) { await tx.done; return location; }
   const [snapshot, counts, found] = await Promise.all(
     ['snapshot','group_counts','found_items'].map(name => tx.objectStore(name).index('location_id').getAll(locationId))
@@ -706,11 +709,12 @@ export async function listPendingGroupCounts() {
   return db.getAllFromIndex('group_counts', 'sync_status', 'pending');
 }
 
-export async function updateGroupCount(group, changes) {
+export async function updateGroupCount(group, changes, scope=null) {
   const db = await getDB();
   const tx = db.transaction(['locations', 'group_counts'], 'readwrite');
   const store = tx.objectStore('group_counts');
   const location = await tx.objectStore('locations').get(group.location_id);
+  assertCountAssignment(location,scope);
   if (!location || locationIsClosed(location)) { await tx.done; throw new Error('La ubicación está cerrada o no disponible.'); }
   const id = group.id || buildGroupCountId(group);
   const current = await store.get(id);
@@ -744,10 +748,11 @@ export async function updateGroupCount(group, changes) {
   return updated;
 }
 
-export async function saveFoundItem(item) {
+export async function saveFoundItem(item, scope=null) {
   const db = await getDB();
   const tx = db.transaction(['locations', 'found_items'], 'readwrite');
   const location = await tx.objectStore('locations').get(item.location_id);
+  assertCountAssignment(location,scope);
   if (!location || locationIsClosed(location)) { await tx.done; throw new Error('La ubicación está cerrada o no disponible.'); }
   const record = {
     id: item.id || uid('found'),
@@ -766,13 +771,14 @@ export async function saveFoundItem(item) {
 }
 
 // Aplica solo los campos editados a la versión persistida y no resucita registros borrados.
-export async function patchFoundItem(id, changes) {
+export async function patchFoundItem(id, changes, scope=null) {
   const db = await getDB();
   const tx = db.transaction(['locations', 'found_items'], 'readwrite');
   const store = tx.objectStore('found_items');
   const current = await store.get(id);
   if (!current) { await tx.done; throw new Error('Material no disponible. Actualiza la ubicación.'); }
   const location = await tx.objectStore('locations').get(current.location_id);
+  assertCountAssignment(location,scope);
   if (!location || locationIsClosed(location)) { await tx.done; throw new Error('La ubicación está cerrada o no disponible.'); }
   const updated = { ...current, ...changes, id, sync_status:'pending', updated_at:new Date().toISOString() };
   await store.put(updated);
@@ -926,7 +932,7 @@ export async function listLocationSyncStates(locationIds = []) {
   return Object.fromEntries(states.entries());
 }
 
-export async function deleteFoundItem(id, { queueRemote = true } = {}) {
+export async function deleteFoundItem(id, { queueRemote = true, scope=null } = {}) {
   const db = await getDB();
   const tx = db.transaction(['locations', 'found_items', 'deleted_records'], 'readwrite');
   const foundStore = tx.objectStore('found_items');
@@ -938,6 +944,7 @@ export async function deleteFoundItem(id, { queueRemote = true } = {}) {
   }
 
   const location = await tx.objectStore('locations').get(current.location_id);
+  assertCountAssignment(location,scope);
   if (!location || locationIsClosed(location)) { await tx.done; throw new Error('La ubicación está cerrada o no disponible.'); }
 
   // Si el registro ya pudo haber llegado a Supabase, dejamos una marca local

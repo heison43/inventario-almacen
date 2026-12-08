@@ -212,7 +212,7 @@ export default function CounterDashboard({ user, onOpenCount }) {
                     <button
                       key={location.id}
                       className={`location-card ${groupClass(location.assigned_group)} status-${location.status} ${location.syncState?.synced ? 'sync-synced' : 'sync-pending'}`}
-                      onClick={() => onOpenCount(campaign.id, location.id)}
+                      onClick={() => onOpenCount(campaign.id, location.id, selectedGroup)}
                       title={location.syncState?.synced ? 'Estado sincronizado en esta copia local' : `Sin confirmación local: ${location.syncState?.pending || 0} cambio(s) pendientes`}
                     >
                       <ClipboardList size={20} />

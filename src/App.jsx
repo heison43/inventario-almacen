@@ -145,8 +145,8 @@ export default function App() {
     }
   }
 
-  function openCount(campaignId, locationId) {
-    setCountTarget({ campaignId, locationId });
+  function openCount(campaignId, locationId, group) {
+    setCountTarget({ campaignId, locationId, group });
     setView('count');
   }
 
@@ -180,6 +180,7 @@ export default function App() {
           navigationGuard={countNavigationGuard}
           campaignId={countTarget.campaignId}
           locationId={countTarget.locationId}
+          selectedGroup={countTarget.group}
           onBack={() => setView('counter')}
         />
       )}
