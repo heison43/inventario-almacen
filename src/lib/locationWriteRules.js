@@ -11,6 +11,7 @@ export function planCounterLocationWrite(sent,remote,user){
   if(locationIsClosed(sent)&&sent.status===remote.status&&Number.isFinite(Date.parse(sent.finished_at))&&Date.parse(sent.finished_at)===Date.parse(remote.finished_at))return {confirmed:true};
   throw Error('La ubicación ya fue finalizada en el servidor. Revisa con el supervisor.');
  }
+ if(sent.status==='pendiente'&&remote.status==='pendiente'&&String(sent.id).startsWith('loc_found_'))return {confirmed:true};
  if(!['en_conteo','finalizada'].includes(sent.status))throw Error('Estado de conteo no permitido para el contador.');
  if(locationIsClosed(sent)&&!Number.isFinite(Date.parse(sent.finished_at)))throw Error('Fecha de finalización inválida.');
  const nextTime=new Date(Math.max(Date.now(),Date.parse(remote.updated_at)+1)).toISOString();

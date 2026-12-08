@@ -16,3 +16,9 @@ test('reintento de cierre ya confirmado solo si coincide exactamente',()=>{
  assert.equal(planCounterLocationWrite(closed,closed,user).confirmed,true);
  assert.throws(()=>planCounterLocationWrite({...closed,finished_at:'2026-12-07T02:00:00Z'},closed,user));
 });
+
+test('una ubicación encontrada sin iniciar puede confirmarse sin regresión de estado',()=>{
+ const manual={...remote,id:'loc_found_c_L',status:'pendiente'};
+ assert.equal(planCounterLocationWrite(manual,manual,user).confirmed,true);
+ assert.throws(()=>planCounterLocationWrite(manual,{...manual,status:'en_conteo'},user));
+});

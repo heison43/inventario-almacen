@@ -289,7 +289,7 @@ async function performPendingSync(user) {
     // Crear ubicaciones encontradas antes de los conteos, pero no publicar su cierre todavía.
     // ignoreDuplicates conserva el estado de las ubicaciones ya creadas en un intento anterior.
     for (const chunk of chunkRows(manualLocationPayload, 250)) {
-      const initial = chunk.map(row => ({ ...row, status: 'en_conteo', finished_at: null }));
+      const initial = chunk.map(row => ({ ...row, status: row.status==='pendiente'?'pendiente':'en_conteo', finished_at: null }));
       const { error } = await supabase.from('campaign_locations').upsert(initial, { onConflict: 'id', ignoreDuplicates: true });
       if (error) throw new Error('campaign_locations: ' + error.message);
     }
