@@ -426,6 +426,20 @@ export async function reopenLocationLocally(locationId, user) {
   return updated;
 }
 
+export async function readPendingImportBundles(){
+ const db=await getDB();
+ const tx=db.transaction(['campaigns','locations','snapshot'],'readonly');
+ const [campaigns,snapshots]=await Promise.all([tx.objectStore('campaigns').index('sync_status').getAll('pending'),tx.objectStore('snapshot').index('sync_status').getAll('pending')]);
+ const ids=[...new Set([...campaigns.map(row=>row.id),...snapshots.map(row=>row.campaign_id)])];
+ const bundles=[];
+ for(const id of ids){
+  const [campaign,locations,snapshotItems]=await Promise.all([tx.objectStore('campaigns').get(id),tx.objectStore('locations').index('campaign_id').getAll(id),tx.objectStore('snapshot').index('campaign_id').getAll(id)]);
+  bundles.push({campaign,locations,snapshotItems});
+ }
+ await tx.done;
+ return bundles;
+}
+
 export async function readPendingCountQueue(){
  const db=await getDB();
  const tx=db.transaction(['group_counts','found_items','locations','deleted_records'],'readonly');

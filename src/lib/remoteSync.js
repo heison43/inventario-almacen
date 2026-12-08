@@ -1,6 +1,7 @@
 import {
   listPendingDeletedRecords,
   readPendingCountQueue,
+  readPendingImportBundles,
   currentLocationWrites,
   acknowledgeSyncedRows,
   acknowledgeGroupCount,
@@ -21,6 +22,7 @@ import {
 import { isSupabaseConfigured, supabase } from './supabaseClient.js';
 import { syncReviewPendingChanges } from './reviewService.js';
 import { decideCountWrite, sameCountPayload } from './countConflict.js';
+import { equivalentImportRow,validateInitialImportBundle } from './importRetryRules.js';
 
 const PAGE_SIZE = 1000;
 const IN_FILTER_CHUNK = 120;
@@ -189,13 +191,31 @@ function allowedLocationsForUser(locations, user) {
   });
 }
 
+async function insertAndVerifyImportRows(table,rows){
+ for(const chunk of chunkRows(rows,30)){
+  const {data,error}=await supabase.from(table).select('*').in('id',chunk.map(row=>row.id));
+  if(error)throw Error(table+': '+error.message);
+  const existing=new Map((data||[]).map(row=>[row.id,row]));
+  for(const row of chunk)if(existing.has(row.id)&&!equivalentImportRow(row,existing.get(row.id)))throw Error(table+': conflicto en '+row.id+'. No se sobrescribió el registro.');
+  const missing=chunk.filter(row=>!existing.has(row.id));
+  if(missing.length){
+   const {error:insertError}=await supabase.from(table).upsert(missing,{onConflict:'id',ignoreDuplicates:true});
+   if(insertError)throw Error(table+': '+insertError.message);
+  }
+  const {data:confirmed,error:verifyError}=await supabase.from(table).select('*').in('id',chunk.map(row=>row.id));
+  if(verifyError)throw Error(table+': '+verifyError.message);
+  const byId=new Map((confirmed||[]).map(row=>[row.id,row]));
+  if(chunk.some(row=>!equivalentImportRow(row,byId.get(row.id))))throw Error(table+': no se confirmó una base equivalente. Se conserva pendiente.');
+ }
+}
 export async function pushCampaignBundle({ campaign, locations, snapshotItems }) {
   if (!isSupabaseConfigured) return { ok: false, message: 'Supabase no está configurado.' };
 
   try {
-    await upsertInChunks('campaigns', [stripLocalFields(campaign)], { onConflict: 'id' });
-    await upsertInChunks('campaign_locations', locations.map(stripLocalFields), { onConflict: 'id' });
-    await upsertInChunks('inventory_snapshot', snapshotItems.map(stripLocalFields), { onConflict: 'id' });
+    validateInitialImportBundle({campaign,locations,snapshotItems});
+    await insertAndVerifyImportRows('campaigns',[stripLocalFields(campaign)]);
+    await insertAndVerifyImportRows('campaign_locations',locations.map(stripLocalFields));
+    await insertAndVerifyImportRows('inventory_snapshot',snapshotItems.map(stripLocalFields));
 
     await acknowledgeSyncedRows('campaigns', [campaign]);
     await acknowledgeSyncedRows('locations', locations);
@@ -225,6 +245,15 @@ async function performPendingSync(user) {
   if (!isSupabaseConfigured) return { ok: false, message: 'Supabase no está configurado.' };
 
   try {
+    let imported=0;
+    if(user?.role==='admin'){
+      const bundles=await readPendingImportBundles();
+      for(const bundle of bundles){
+        const result=await pushCampaignBundle(bundle);
+        if(!result.ok)throw Error('Campaña '+(bundle.campaign?.name||'sin identificar')+': '+result.message+' Conserva la campaña original; no vuelvas a importarla.');
+        imported++;
+      }
+    }
     const {groups:pendingGroups,found:pendingFound,locations:pendingLocations,deletes:pendingDeletes}=await readPendingCountQueue();
 
     const foundPayload = pendingFound.map(({ sync_status, ...row }) => ({
@@ -270,7 +299,7 @@ async function performPendingSync(user) {
       ok: reviewSync.ok,
       pending: pending.total,
       allConfirmed: reviewSync.ok && pending.total === 0,
-      message: `Envío procesado. Conteos: ${syncedGroups}, nuevos: ${syncedFound}, eliminados: ${deletedFound}, ubicaciones: ${syncedLocations}; estados diferidos por cambios o pendientes locales: ${deferredLocations}. ${reviewSync.ok ? reviewSync.message : `Revisión pendiente: ${reviewSync.message}`} Pendientes en el dispositivo: ${pending.total}.`
+      message: `Envío procesado. Campañas recuperadas: ${imported}. Conteos: ${syncedGroups}, nuevos: ${syncedFound}, eliminados: ${deletedFound}, ubicaciones: ${syncedLocations}; estados diferidos por cambios o pendientes locales: ${deferredLocations}. ${reviewSync.ok ? reviewSync.message : `Revisión pendiente: ${reviewSync.message}`} Pendientes en el dispositivo: ${pending.total}.`
     };
   } catch (error) {
     return { ok: false, message: error.message };

@@ -127,7 +127,7 @@ export default function AdminDashboard({ user, onOpenReconciliation }) {
       let remoteMessage = '';
       if (isSupabaseConfigured) {
         const pushed = await pushCampaignBundle(result);
-        remoteMessage = pushed.ok ? ` ${pushed.message}` : ` No se pudo subir a Supabase: ${pushed.message}`;
+        remoteMessage = pushed.ok ? ` ${pushed.message}` : ` No se pudo subir a Supabase: ${pushed.message}. Conserva esta campaña y usa Sincronizar con una cuenta administrativa; no vuelvas a importarla.`;
       }
       setMessage(`Campaña creada: ${formatNumber(result.locations.length)} ubicaciones y ${formatNumber(result.snapshotItems.length)} líneas consolidadas. Registros incluidos: ${formatNumber(result.includedRows)}; fuera del filtro de zona: ${formatNumber(result.excludedRows)}.${remoteMessage}`);
       setFileInfo(null);
