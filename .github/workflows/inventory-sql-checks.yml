@@ -1,0 +1,41 @@
+name: Validación SQL de inventario (base desechable)
+
+on:
+  push:
+    branches:
+      - feature/inventario-general-2027
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: inventory-sql-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  closure-guard:
+    if: github.ref == 'refs/heads/feature/inventario-general-2027'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    services:
+      postgres:
+        image: postgres:16
+        env:
+          POSTGRES_PASSWORD: inventory-test-only
+        options: >-
+          --health-cmd "pg_isready -U postgres"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
+    steps:
+      - uses: actions/checkout@v4
+      - name: Validar esquema y protección de cierre
+        env:
+          DB_CONTAINER: ${{ job.services.postgres.id }}
+        run: |
+          set -euo pipefail
+          for file in tests/sql/auth-fixture.sql supabase/schema.sql supabase/migration_v20_counter_found_locations.sql docs/sql/propuesta-proteccion-cierre.sql tests/sql/closure-guard.sql; do
+            echo "Validando $file"
+            docker exec -i "$DB_CONTAINER" psql -U postgres -d postgres -v ON_ERROR_STOP=1 < "$file"
+          done
