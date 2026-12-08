@@ -945,3 +945,92 @@ tr.selected-row td:first-child { box-shadow: inset 4px 0 0 #0284c7; }
 .evidence-viewer{min-width:0;display:flex;flex-direction:column;gap:8px}
 .evidence-image{display:flex;flex-direction:column;align-items:flex-start;gap:10px}
 .evidence-image img{width:auto;max-width:100%;max-height:65vh;object-fit:contain;border-radius:8px;background:#e9eef4}
+
+/* Counter navigation and compact mobile controls. */
+.sidebar{flex-shrink:0;height:100vh;height:100dvh;min-height:0;overflow:hidden}
+.sidebar .brand,.sidebar-footer{flex-shrink:0}
+.sidebar .brand-icon,.nav-item svg,.user-card svg{flex-shrink:0}
+.sidebar .nav-list{flex:1 1 auto;min-height:0;display:flex;flex-direction:column;overflow-y:auto;overscroll-behavior:contain;scrollbar-width:thin;padding-right:3px}
+.sidebar .nav-item{flex-shrink:0;min-height:44px}
+.sidebar-footer{padding-top:10px}
+.sidebar .user-card>div{min-width:0;overflow-wrap:anywhere}
+.sidebar-backdrop,.sidebar-close{display:none}
+.counter-summary{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:10px;margin:16px 0}
+.counter-summary>div{min-width:0;display:grid;gap:5px;border:1px solid var(--border);background:#f8fafc;padding:12px;border-radius:14px}
+.counter-summary span,.counter-mini-stats span{color:var(--muted);font-size:.8rem;overflow-wrap:anywhere}
+.counter-summary strong{font-size:1.35rem}
+.counter-campaign-grid,.counter-location-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,250px),1fr));gap:12px}
+.counter-campaign-card,.counter-location-card{min-width:0;display:grid;gap:12px;padding:16px;border:1px solid var(--border);border-radius:16px;background:#fff}
+.counter-card-head{display:flex;justify-content:space-between;align-items:center;gap:10px;min-width:0}
+.counter-card-head>div{min-width:0}
+.counter-card-head h3,.counter-card-head p{margin:0;overflow-wrap:anywhere}
+.counter-card-head p{color:var(--muted);font-size:.85rem;margin-top:4px}
+.counter-card-head>strong{white-space:nowrap}
+.counter-mini-stats{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:6px}
+.counter-mini-stats span{display:grid;gap:3px}
+.counter-mini-stats b{color:#0f172a;font-size:1rem}
+.counter-progress{display:flex;height:8px;border-radius:999px;background:#e2e8f0;overflow:hidden}
+.counter-progress>span{background:#16a34a;height:100%}
+.counter-progress>span.in-progress{background:#0284c7}
+.counter-campaign-detail{display:grid;gap:14px}
+.counter-campaign-detail>.text-button{justify-self:start}
+.counter-progress-summary{display:grid;gap:8px;padding:12px;border:1px solid var(--border);border-radius:12px;background:#f8fafc}
+.counter-status-filters{display:flex;flex-wrap:wrap;gap:7px}
+.counter-status-filters button{font-size:.8rem;padding:8px 10px;min-height:44px}
+.counter-location-card{border-left:4px solid #94a3b8}
+.counter-location-card.state-en_conteo{border-left-color:#0284c7}
+.counter-location-card.state-finalizada{border-left-color:#16a34a}
+.counter-location-name{display:flex;align-items:center;gap:6px;overflow-wrap:anywhere}
+.counter-location-name svg{flex-shrink:0}
+.counter-location-notes{flex-wrap:wrap}
+.counter-location-card .status-pill{white-space:normal}
+.counter-location-card>button,.counter-campaign-card>button{min-height:44px}
+@media(max-width:980px){
+ .sidebar{inset:0 auto 0 0;width:min(320px,88vw);padding:16px 14px max(12px,env(safe-area-inset-bottom));z-index:40;visibility:hidden}
+ .sidebar.show{visibility:visible}
+ .sidebar .brand{padding-right:28px;margin-bottom:14px}
+ .sidebar .nav-list{gap:4px}
+ .sidebar .nav-item{padding:10px;line-height:1.25}
+ .sidebar-footer{gap:6px}
+ .sidebar-footer .ghost-button{min-height:44px}
+ .sidebar-close{position:absolute;top:12px;right:10px;background:transparent;border:0;color:#fff;padding:8px;display:grid;place-items:center}
+ .sidebar-backdrop{display:block;position:fixed;inset:0;border:0;background:rgba(15,23,42,.45);z-index:39}
+ .main-content,.panel-card,.section-title>div,.form-grid>*,.button-row>*,.search-box>input{min-width:0}
+ .connection-pill{white-space:normal;max-width:100%;overflow-wrap:anywhere}
+ .responsive-table,.table-wrap{max-width:100%;overflow-x:auto;-webkit-overflow-scrolling:touch}
+ .stats-grid,.stats-grid.six-cols{grid-template-columns:repeat(2,minmax(0,1fr));gap:8px}
+ .stat-card{padding:10px;border-radius:12px}
+ .stat-card strong{font-size:1.25rem}
+ .count-page .stats-grid.six-cols{grid-template-columns:repeat(3,minmax(0,1fr))}
+ .count-page .count-mode-controls{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));align-items:end;gap:8px}
+ .count-page .count-mode-controls>button:first-child{grid-column:1/-1}
+ .count-page .count-mode-controls>button{min-height:44px;padding:9px 8px;font-size:.85rem}
+ .count-page .count-mode-controls>span{align-self:center;font-size:.8rem;color:var(--muted)}
+ .count-page .count-mode-controls select{min-width:0;font-size:.85rem}
+}
+@media(max-width:620px){
+ .main-content{padding:12px}
+ .panel-card{padding:12px;border-radius:16px}
+ .topbar{gap:10px;margin-bottom:14px}
+ .topbar-actions{flex-wrap:wrap;min-width:0}
+ .counter-filter-row{display:grid;grid-template-columns:1fr;gap:8px}
+ .counter-filter-row .compact-select-label{min-width:0}
+ .counter-summary>div{padding:9px;gap:3px}
+ .counter-campaign-card,.counter-location-card{padding:12px}
+ .counter-card-head{flex-wrap:wrap}
+ .counter-location-name{font-size:.95rem}
+ .count-page .stats-grid.six-cols{gap:6px}
+ .count-page .stat-card{padding:8px}
+ .count-page .stat-card span{font-size:.72rem;overflow-wrap:anywhere}
+ .count-page>.section-title>.button-row{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px}
+ .count-page>.section-title>.button-row>button{font-size:.84rem;min-height:44px;padding:9px 8px}
+ .count-page>.section-title>.button-row>button:last-child{grid-column:1/-1}
+ .button-row>button{white-space:normal;overflow-wrap:anywhere}
+ input,select,textarea{max-width:100%}
+}
+@media(max-height:420px) and (max-width:980px){
+ .sidebar .brand{margin-bottom:6px}
+ .sidebar .brand span{display:none}
+ .sidebar .user-card{padding:6px}
+ .sidebar-footer{padding-top:4px}
+}

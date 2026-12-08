@@ -1,4 +1,4 @@
-import { BarChart3, Camera, Database, ClipboardCheck, ClipboardList, LogOut, Menu, PackageSearch, RefreshCw, Search, ShieldCheck, UploadCloud, Users } from 'lucide-react';
+import { BarChart3, Camera, Database, ClipboardCheck, ClipboardList, LogOut, Menu, PackageSearch, RefreshCw, Search, ShieldCheck, UploadCloud, Users, X } from 'lucide-react';
 import { useEffect, useState } from 'react';
 
 export default function Layout({ user, view, setView, onLogout, onSync, syncBusy, syncMessage, onlineMode, offlineResumed=false, children }) {
@@ -11,6 +11,14 @@ export default function Layout({ user, view, setView, onLogout, onSync, syncBusy
     window.addEventListener('offline', refresh);
     return () => { window.removeEventListener('online', refresh); window.removeEventListener('offline', refresh); };
   }, []);
+
+  useEffect(()=>{
+    if(!open)return;
+    const close=e=>{if(e.key==='Escape')setOpen(false);};
+    const resize=()=>{if(window.innerWidth>980)setOpen(false);};
+    window.addEventListener('keydown',close);window.addEventListener('resize',resize);
+    return()=>{window.removeEventListener('keydown',close);window.removeEventListener('resize',resize);};
+  },[open]);
 
   const nav = offlineResumed ? [{id:'counter',label:'Conteo',icon:ClipboardList},{id:'sync-center',label:'Centro de sincronización',icon:RefreshCw}] : user.role === 'admin'
     ? [
@@ -47,7 +55,8 @@ export default function Layout({ user, view, setView, onLogout, onSync, syncBusy
 
   return (
     <div className="app-shell">
-      <aside className={`sidebar ${open ? 'show' : ''}`}>
+      {open&&<button type="button" className="sidebar-backdrop" aria-label="Cerrar menú" onClick={()=>setOpen(false)}/>}
+      <aside id="app-sidebar" className={`sidebar ${open ? 'show' : ''}`}>
         <div className="brand">
           <div className="brand-icon"><img src="/app-icon.png" alt="Inventario Almacén" /></div>
           <div>
@@ -56,7 +65,8 @@ export default function Layout({ user, view, setView, onLogout, onSync, syncBusy
           </div>
         </div>
 
-        <nav className="nav-list">
+        <button className="sidebar-close mobile-only" type="button" aria-label="Cerrar menú" onClick={()=>setOpen(false)}><X size={20}/></button>
+        <nav className="nav-list" aria-label="Módulos de la aplicación">
           {nav.map((item) => {
             const Icon = item.icon;
             return (
@@ -91,7 +101,7 @@ export default function Layout({ user, view, setView, onLogout, onSync, syncBusy
 
       <main className="main-content">
         <header className="topbar">
-          <button className="icon-button mobile-only" onClick={() => setOpen(true)}>
+          <button className="icon-button mobile-only" aria-label="Abrir menú" aria-expanded={open} aria-controls="app-sidebar" onClick={() => setOpen(true)}>
             <Menu size={22} />
           </button>
           <div>
