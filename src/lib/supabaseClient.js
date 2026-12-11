@@ -10,10 +10,3 @@ export const supabase = supabaseUrl && supabaseAnonKey
 
 export const isSupabaseConfigured = Boolean(supabase);
 
-/** Short-lived memory-only client: do not replace the operational session. */
-export function createSupervisorReviewClient(){
- if(!isSupabaseConfigured)throw Error('Supabase no está configurado.');
- return createClient(supabaseUrl,supabaseAnonKey,{
-  auth:{persistSession:false,autoRefreshToken:false,detectSessionInUrl:false,storageKey:'inventory-supervisor-review-'+crypto.randomUUID()}
- });
-}

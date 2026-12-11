@@ -1,54 +1,32 @@
 import {getCurrentProfile} from './authService.js';
-import {supabase,isSupabaseConfigured,createSupervisorReviewClient} from './supabaseClient.js';
-import {readConflictForResolution,acceptRemoteCountLocally} from './db.js';
-import {locationIsClosed} from './countIntegrity.js';
-
-async function verifyOperator(user){
- const profile=await getCurrentProfile();
- if(!profile||!profile.active||profile.id!==user.id||profile.role!==user.role)throw Error('La sesión operativa cambió. No se modificó el conflicto.');
- return profile;
-}
-export async function resolveObservedRemoteConflict(user,row,reason,authorization=null){
- if(!isSupabaseConfigured||!navigator.onLine||!['admin','contador'].includes(user?.role))throw Error('Se requiere conexión y una sesión operativa válida.');
+import {supabase,isSupabaseConfigured} from './supabaseClient.js';
+import {readConflictForResolution,confirmResolvedCountLocally,getLocationsByIds,rememberGroupConflict} from './db.js';
+import {assertCountAssignment} from './groupScope.js';
+export async function resolveCountConflict(user,row,choice){
+ if(!isSupabaseConfigured||!navigator.onLine||!['admin','contador'].includes(user?.role))throw Error('Conéctate a internet para resolver el conflicto.');
+ if(!['keep_remote','replace_remote'].includes(choice))throw Error('Decisión no válida.');
  const locks=globalThis.navigator?.locks;
- if(!locks)throw Error('Este navegador no admite el bloqueo de sincronización requerido. Utiliza un navegador compatible.');
+ if(!locks)throw Error('Este navegador no admite el bloqueo de sincronización requerido.');
  return locks.request('inventario-almacen-sync',{ifAvailable:true},async lock=>{
-  if(!lock)throw Error('Existe otra sincronización en curso. Intenta nuevamente cuando termine.');
-  const operator=await verifyOperator(user);
+  if(!lock)throw Error('Hay otra sincronización en curso. Intenta nuevamente.');
+  const profile=await getCurrentProfile();
+  if(!profile?.active||profile.id!==user.id||profile.role!==user.role)throw Error('La sesión cambió.');
   const expected=await readConflictForResolution(row.id,row.localRevision,row.conflictSignature);
-  let reviewClient;
-  try{
-   let profile=operator,client=supabase;
-   if(operator.role!=='admin'){
-    if(!authorization?.email?.trim()||!authorization?.password)throw Error('El supervisor debe autorizar presencialmente esta decisión.');
-    reviewClient=createSupervisorReviewClient();
-    const signed=await reviewClient.auth.signInWithPassword({email:authorization.email.trim(),password:authorization.password});
-    authorization.password='';
-    if(signed.error||!signed.data?.user?.id)throw Error('No se pudo autenticar al supervisor.');
-    const verified=await reviewClient.auth.getUser();
-    if(verified.error||verified.data?.user?.id!==signed.data.user.id)throw Error('No se pudo verificar la identidad del supervisor.');
-    const check=await reviewClient.from('profiles').select('id,email,role,active').eq('id',verified.data.user.id).maybeSingle();
-    if(check.error||!check.data||check.data.role!=='admin'||!check.data.active)throw Error('Se requiere un supervisor con perfil administrativo activo.');
-    profile={...check.data,email:check.data.email||verified.data.user.email};
-    client=reviewClient;
-   }else{
-    const verified=await supabase.auth.getUser();
-    if(verified.error||verified.data?.user?.id!==operator.id)throw Error('No se pudo verificar la sesión administrativa.');
-   }
-   const [remoteResult,locationResult,campaignResult]=await Promise.all([
-    client.from('group_counts').select('*').eq('id',row.id).maybeSingle(),
-    client.from('campaign_locations').select('id,campaign_id,status').eq('id',expected.location_id).maybeSingle(),
-    client.from('campaigns').select('id,status').eq('id',expected.campaign_id).maybeSingle()
-   ]);
-   if(remoteResult.error||locationResult.error||campaignResult.error)throw Error('No se pudo verificar la versión del servidor.');
-   if(!remoteResult.data||!locationResult.data||locationIsClosed(locationResult.data)||campaignResult.data?.status!=='activa'||locationResult.data.campaign_id!==expected.campaign_id)throw Error('La campaña o ubicación no está abierta en el servidor. No se cambió la copia local.');
-   await verifyOperator(user);
-   const visible=await supabase.from('group_counts').select('id,updated_at').eq('id',row.id).maybeSingle();
-   if(visible.error||visible.data?.updated_at!==remoteResult.data.updated_at)throw Error('El conteo remoto cambió o ya no está disponible para la cuenta operativa.');
-   return await acceptRemoteCountLocally(expected,remoteResult.data,profile,reason);
-  }finally{
-   if(authorization)authorization.password='';
-   if(reviewClient){try{await reviewClient.auth.signOut({scope:'local'});}catch{}}
+  const observed=JSON.parse(expected._sync_conflict).remote;
+  if(!observed?.updated_at)throw Error('No existe una versión remota verificable. Sincroniza de nuevo.');
+  const [location]=await getLocationsByIds([expected.location_id]);
+  assertCountAssignment(location,{user:profile,group:location?.assigned_group});
+  const candidate={physical_qty:expected.physical_qty,condition_qty:expected.condition_qty??0,material_condition:expected.material_condition||'buen_estado',comment:expected.comment||''};
+  const {data,error}=await supabase.rpc('inventory_resolve_count',{p_id:expected.id,p_revision:observed.updated_at,p_choice:choice,p_group:location?.assigned_group??null,p_proposed:candidate});
+  if(error){
+   const latest=await supabase.from('group_counts').select('*').eq('id',expected.id).maybeSingle();
+   if(!latest.error&&latest.data)await rememberGroupConflict(expected,latest.data,'La versión o autorización cambió. Revisa nuevamente.');
+   throw Error(error.message);
   }
+  const remote=Array.isArray(data)?data[0]:data;
+  const verified=await getCurrentProfile();
+  if(!verified?.active||verified.id!==user.id||verified.role!==user.role)throw Error('La decisión fue enviada, pero cambió la sesión. Revisa al volver a ingresar.');
+  await confirmResolvedCountLocally(expected,remote,profile,choice);
+  return remote;
  });
 }

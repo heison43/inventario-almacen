@@ -1429,3 +1429,20 @@ export async function deleteLocalReviewBatchCascade(batchId) {
   await tx.done;
   return { batches: 1, items: items.length, wms: wms.length, recounts: recounts.length, recount_lines: recountLines.length };
 }
+
+export async function confirmResolvedCountLocally(expected,remote,user,choice){
+ const db=await getDB();
+ const tx=db.transaction(['group_counts','count_resolution_history'],'readwrite');
+ try{
+  const current=await tx.objectStore('group_counts').get(expected.id);
+  if(!samePendingRow(current,expected))throw Error('El registro local cambió durante la decisión. Se conserva pendiente; vuelve a sincronizar.');
+  for(const key of ['id','campaign_id','location_id','warehouse','zone','location','material_code','unit']){
+   if(String(remote?.[key]??'')!==String(expected[key]??''))throw Error('La respuesta no corresponde al material.');
+  }
+  if(!remote.updated_at||remote.physical_qty==null)throw Error('Respuesta de conteo no confirmada.');
+  const archive={id:uid('resolution'),campaign_id:current.campaign_id,location_id:current.location_id,material_code:current.material_code,count_id:current.id,decision:choice,reason:'Decisión explícita del contador o administrador',resolved_by:user.email,resolved_by_id:user.id,resolved_at:new Date().toISOString(),local_before:current,remote_observed:remote,sync_status:'local'};
+  await tx.objectStore('count_resolution_history').add(archive);
+  await tx.objectStore('group_counts').put({...remote,_base_updated_at:remote.updated_at,sync_status:'synced'});
+  await tx.done;
+ }catch(error){try{tx.abort();}catch{}try{await tx.done;}catch{}throw error;}
+}
