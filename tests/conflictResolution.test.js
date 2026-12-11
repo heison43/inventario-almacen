@@ -13,3 +13,9 @@ test('solo acepta versión remota observada y base compatible',()=>{
  assert.throws(()=>verifyRemoteResolution({...args,reason:''}));
  assert.throws(()=>verifyRemoteResolution({...args,systemQty:7}));
 });
+
+import {checkClosure} from '../src/lib/countIntegrity.js';
+test('un conflicto observado impide cerrar la ubicación aunque el conteo exista',()=>{
+ assert.throws(()=>checkClosure({expectedIds:['g'],counts:[current],found:[],discovered:false}),/conflictos/);
+ assert.equal(checkClosure({expectedIds:['g'],counts:[remote],found:[],discovered:false}),true);
+});

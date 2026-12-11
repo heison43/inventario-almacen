@@ -1055,3 +1055,5 @@ tr.selected-row td:first-child { box-shadow: inset 4px 0 0 #0284c7; }
  .count-page .count-mode-controls>label{grid-column:1/-1}
  .count-page .count-mode-controls>span{grid-column:1/-1}
 }
+
+@media(max-width:620px){.sync-center-actions{display:grid;grid-template-columns:1fr}.sync-center-actions>button{min-height:44px;overflow-wrap:normal}}

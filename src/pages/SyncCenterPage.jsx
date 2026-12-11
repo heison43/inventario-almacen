@@ -155,7 +155,7 @@ export default function SyncCenterPage({ user, onSync, syncBusy, lastSync, onlin
       <div className="stat-card"><span>Última confirmación en esta sesión</span><strong>{lastSync ? new Date(lastSync).toLocaleString('es-CO') : 'Sin confirmar'}</strong></div>
     </div>
     <p>Un total de cero solo confirma que no hay cambios pendientes identificados en este navegador. No certifica que todos los equipos hayan terminado.</p>
-    <div className="button-row" style={{flexWrap:'wrap'}}>
+    <div className="button-row sync-center-actions" style={{flexWrap:'wrap'}}>
       <button className="primary-button" type="button" onClick={onSync} disabled={syncBusy || recovering || !network || !onlineMode}><RefreshCw size={16}/> {syncBusy ? 'Sincronizando...' : 'Sincronizar ahora'}</button>
       <button className="secondary-button" type="button" onClick={backup} disabled={exporting}><Download size={16}/> {exporting ? 'Generando...' : 'Respaldo de emergencia JSON'}</button>
       <button className="secondary-button" type="button" onClick={persist}><HardDrive size={16}/> Proteger almacenamiento local</button>

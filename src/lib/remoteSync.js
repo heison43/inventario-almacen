@@ -157,11 +157,7 @@ async function pushGroupCountsSafely(pending, user) {
       }
     }
   }
-  if (conflicts.length) {
-    const examples = conflicts.slice(0,5).map(row=>row.material_code + ' (' + row.location + ')').join(', ');
-    throw new Error('Conflicto de conteo: ' + conflicts.length + ' registro(s) conservados localmente sin sobrescribir el servidor. Revisar con el supervisor: ' + examples + '. No se publicaron cierres en este envío.');
-  }
-  return confirmed;
+  return {confirmed,conflicts};
 }
 
 async function selectAll(table, columns = '*', applyFilters) {
@@ -330,14 +326,15 @@ async function performPendingSync(user) {
       const { error } = await supabase.from('campaign_locations').upsert(initial, { onConflict: 'id', ignoreDuplicates: true });
       if (error) throw new Error('campaign_locations: ' + error.message);
     }
-    const syncedGroups = await pushGroupCountsSafely(pendingGroups, user);
+    const {confirmed:syncedGroups,conflicts}=await pushGroupCountsSafely(pendingGroups,user);
     const syncedFound = await upsertInChunks('found_items', foundPayload, { onConflict: 'id' });
     const deletedFound = await deleteInChunks('found_items', foundDeleteIds);
     await acknowledgeSyncedRows('found_items', pendingFound);
     await clearDeletedRecords(pendingDeletes.filter((row) => row.table === 'found_items' && row.record_id).map((row) => row.id));
     // Releer la cola antes de publicar estados. Si hubo ediciones durante el
     // envío, conservar esos estados pendientes para la siguiente sincronización.
-    const publishable=await currentLocationWrites(pendingLocations);
+    const conflictedLocations=new Set(conflicts.map(row=>row.location_id));
+    const publishable=(await currentLocationWrites(pendingLocations)).filter(row=>!conflictedLocations.has(row.id));
     const syncedLocations=await updateInChunks('campaign_locations',publishable.map(stripLocalFields),user);
     await acknowledgeSyncedRows('locations',publishable);
     const deferredLocations=pendingLocations.length-publishable.length;
@@ -348,8 +345,9 @@ async function performPendingSync(user) {
     return {
       ok: reviewSync.ok,
       pending: pending.total,
-      allConfirmed: reviewSync.ok && pending.total === 0,
-      message: `Envío procesado. Campañas recuperadas: ${imported}. Conteos: ${syncedGroups}, nuevos: ${syncedFound}, eliminados: ${deletedFound}, ubicaciones: ${syncedLocations}; estados diferidos por cambios o pendientes locales: ${deferredLocations}. ${reviewSync.ok ? reviewSync.message : `Revisión pendiente: ${reviewSync.message}`} Pendientes en el dispositivo: ${pending.total}.`
+      conflictCount:conflicts.length,
+      allConfirmed: reviewSync.ok && pending.total === 0 && conflicts.length===0,
+      message: `${conflicts.length ? 'Sincronización parcial: '+conflicts.length+' conflicto(s) conservado(s) en este dispositivo. Revisa '+conflicts.slice(0,5).map(row=>row.material_code+' ('+row.location+')').join(', ')+'. No se publicaron estados de las ubicaciones en conflicto. ' : ''}Envío procesado. Campañas recuperadas: ${imported}. Conteos: ${syncedGroups}, nuevos: ${syncedFound}, eliminados: ${deletedFound}, ubicaciones: ${syncedLocations}; estados diferidos por cambios o pendientes locales: ${deferredLocations}. ${reviewSync.ok ? reviewSync.message : `Revisión pendiente: ${reviewSync.message}`} Pendientes en el dispositivo: ${pending.total}.`
     };
   } catch (error) {
     return { ok: false, message: error.message };

@@ -14,6 +14,7 @@ export function parsePhysicalQuantity(value) {
 }
 
 export function checkClosure({expectedIds,counts,found,discovered}) {
+  if(counts.some(row=>row._sync_conflict))throw new Error('No se puede finalizar: hay conflictos de conteo pendientes de revisión por el supervisor.');
   if (!expectedIds.length && !discovered) throw new Error('No se puede finalizar: falta la base de inventario.');
   if (!expectedIds.length && !found.length) throw new Error('No se puede finalizar una ubicación encontrada sin materiales registrados.');
   const byId = new Map(counts.map(row => [row.id,row]));

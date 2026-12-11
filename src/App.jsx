@@ -188,7 +188,8 @@ export default function App() {
       if(sessionBlockedRef.current)throw Error('La sesión cambió durante el envío. Revisa pendientes después de volver a ingresar.');
       const pulled = pushed.ok ? await pullFromSupabase(profile) : null;
       let photoMessage='';
-      if(pushed.ok&&photoRemoteEnabled&&!sessionBlockedRef.current){
+      if(pushed.ok&&pushed.conflictCount&&photoRemoteEnabled)photoMessage='Envío automático de fotos diferido hasta resolver los conflictos.';
+      if(pushed.ok&&!pushed.conflictCount&&photoRemoteEnabled&&!sessionBlockedRef.current){
         try{
           const photos=await syncPhotoEvidence(profile);
           photoMessage='Fotos: '+photos.confirmed+' enviadas y verificadas, '+photos.already+' confirmadas antes, '+photos.failed.length+' pendientes.';
