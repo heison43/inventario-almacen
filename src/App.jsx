@@ -15,6 +15,7 @@ import SyncCenterPage from './pages/SyncCenterPage.jsx';
 import InventoryControlPage from './pages/InventoryControlPage.jsx';
 import EvidenceGalleryPage from './pages/EvidenceGalleryPage.jsx';
 import CountConflictDialog from './components/CountConflictDialog.jsx';
+import CountHistoryPage from './pages/CountHistoryPage.jsx';
 import {photoRemoteEnabled,syncPhotoEvidence} from './lib/photoRemote.js';
 import { isSupabaseConfigured,supabase } from './lib/supabaseClient.js';
 import {offlineReopenEnabled,rememberVerifiedOfflineAccess,restoreOfflineAccess,clearOfflineGrant} from './lib/offlineAccess.js';
@@ -241,6 +242,7 @@ export default function App() {
     >
       {view === 'sync-center' && <SyncCenterPage user={user} onSync={handleSync} syncBusy={syncBusy} lastSync={lastSync} onlineMode={isSupabaseConfigured} offlineResumed={offlineResumed} onReviewConflict={row=>setConflictDialog(row)} />}
       {conflictDialog&&<CountConflictDialog key={conflictDialog.id} user={user} row={conflictDialog} onClose={()=>setConflictDialog(null)} onResolved={async()=>{setConflictDialog(null);await handleSync();}} onRefresh={async()=>{const rows=await listGroupConflicts();setConflictDialog(rows.find(r=>r.id===conflictDialog.id)||null);}}/>}
+      {view==='count-history'&&user.role==='admin'&&!offlineResumed&&<CountHistoryPage/>}
       {view === 'inventory-control' && user.role === 'admin' && <InventoryControlPage onOpenReconciliation={openReconciliation} />}
       {view === 'admin' && <AdminDashboard user={user} onOpenReconciliation={openReconciliation} />}
       {view === 'counter' && <CounterDashboard user={user} onOpenCount={openCount} offlineResumed={offlineResumed} />}
