@@ -15,7 +15,7 @@ export default function CountConflictDialog({user,row,onClose,onResolved,onRefre
  return <dialog ref={dialog} className="count-conflict-dialog" aria-labelledby="count-conflict-title" onCancel={e=>{e.preventDefault();if(!busy)onClose();}}>
   <h2 id="count-conflict-title"><AlertTriangle size={22}/> El material ya tiene un conteo</h2>
   <strong>{row.material_code}</strong><p>{row.material_name} · {row.location}</p>
-  <p>Compara los registros. Conserva el conteo que verificaste físicamente.</p>
+  <p>Este material tiene un conteo previo. Comprueba la cantidad y las novedades antes de confirmar el reemplazo.</p>
   <div className="count-conflict-values">
    {[['Servidor',row.remote],['Tu conteo',row]].map(([label,value])=><div key={label}><small>{label}</small><strong>{qty(value?.physical_qty)}</strong><span>{value?.material_condition||'Sin estado'}</span><small>Afectadas: {qty(value?.condition_qty??0)}</small><small>{value?.comment||'Sin observación'}</small></div>)}
   </div>

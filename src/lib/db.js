@@ -716,7 +716,7 @@ export async function acknowledgeGroupCount(sent, remote) {
   if (current?.sync_status === 'pending' && current._base_updated_at === sent._base_updated_at) {
     if (samePendingRow(current,sent)) {
       const { _sync_conflict, ...clean } = current;
-      await tx.store.put({ ...clean, updated_at:remote.updated_at, _base_updated_at:remote.updated_at, sync_status:'synced' });
+      await tx.store.put({ ...clean, updated_at:remote.updated_at, last_writer_device:remote.last_writer_device??null, _base_updated_at:remote.updated_at, sync_status:'synced' });
     } else {
       // Una edición hecha durante el envío sigue pendiente, pero parte de la nueva revisión.
       const { _sync_conflict, ...clean } = current;
