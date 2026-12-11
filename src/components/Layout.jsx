@@ -1,5 +1,9 @@
-import { BarChart3, Camera, Database, ClipboardCheck, ClipboardList, History, LogOut, Menu, PackageSearch, RefreshCw, Search, ShieldCheck, UploadCloud, Users, X } from 'lucide-react';
+import { BarChart3, Camera, ChevronDown, Database, ClipboardCheck, ClipboardList, History, LogOut, Menu, PackageSearch, RefreshCw, Search, Settings, ShieldCheck, UploadCloud, Users, Warehouse, X } from 'lucide-react';
 import { useEffect, useState } from 'react';
+import {getNavigationGroups,activeNavigationGroup,navigationView} from '../lib/navigationGroups.js';
+
+const groupIcons={inventory:ClipboardList,operations:Warehouse,support:Settings};
+const navIcons={admin:UploadCloud,'inventory-control':BarChart3,counter:ClipboardList,reconciliation:BarChart3,'count-history':History,'photo-gallery':Camera,'quick-lookup':Search,'reference-inventory':Database,picking:PackageSearch,'difference-review':ClipboardCheck,'sync-center':RefreshCw,users:Users};
 
 export default function Layout({ user, view, setView, onLogout, onSync, syncBusy, syncMessage, onlineMode, offlineResumed=false, children }) {
   const [open, setOpen] = useState(false);
@@ -20,29 +24,14 @@ export default function Layout({ user, view, setView, onLogout, onSync, syncBusy
     return()=>{window.removeEventListener('keydown',close);window.removeEventListener('resize',resize);};
   },[open]);
 
-  const nav = offlineResumed ? [{id:'counter',label:'Conteo',icon:ClipboardList},{id:'sync-center',label:'Centro de sincronización',icon:RefreshCw}] : user.role === 'admin'
-    ? [
-        { id: 'admin', label: 'Campañas', icon: UploadCloud },
-        { id: 'inventory-control', label: 'Control de inventario', icon: BarChart3 },
-        { id: 'reconciliation', label: 'Conciliación', icon: BarChart3 },
-        ...(onlineMode?[{id:'count-history',label:'Historial de conteos',icon:History}]:[]),
-        ...(import.meta.env.VITE_ENABLE_PHOTO_REMOTE==='true'&&onlineMode ? [{id:'photo-gallery',label:'Evidencias fotográficas',icon:Camera}] : []),
-        { id: 'quick-lookup', label: 'Consulta rápida', icon: Search },
-        { id: 'reference-inventory', label: 'Consulta SAP / WMS', icon: Database },
-        { id: 'picking', label: 'Picking de ventana', icon: PackageSearch },
-        { id: 'difference-review', label: 'Revisión diferencias', icon: ClipboardCheck },
-        { id: 'counter', label: 'Conteo', icon: ClipboardList },
-        { id: 'sync-center', label: 'Centro de sincronización', icon: RefreshCw },
-        { id: 'users', label: 'Usuarios', icon: Users }
-      ]
-    : [
-        { id: 'counter', label: 'Conteo', icon: ClipboardList },
-        { id: 'quick-lookup', label: 'Consulta rápida', icon: Search },
-        { id: 'reference-inventory', label: 'Consulta SAP / WMS', icon: Database },
-        { id: 'picking', label: 'Picking de ventana', icon: PackageSearch },
-        { id: 'difference-review', label: 'Revisión diferencias', icon: ClipboardCheck },
-        { id: 'sync-center', label: 'Centro de sincronización', icon: RefreshCw }
-      ];
+  const groups=getNavigationGroups({role:user.role,onlineMode,photos:import.meta.env.VITE_ENABLE_PHOTO_REMOTE==='true',offlineResumed});
+  const activeGroup=activeNavigationGroup(groups,view);
+  const [expanded,setExpanded]=useState(()=>({inventory:true,...(activeGroup?{[activeGroup]:true}:{})}));
+  // Open the current section when navigating between modules (including links
+  // inside pages), while allowing the user to collapse it manually.
+  useEffect(()=>{
+    if(activeGroup)setExpanded(previous=>previous[activeGroup]?previous:{...previous,[activeGroup]:true});
+  },[view,activeGroup]);
 
   async function handleSync() {
     if (!onSync) return;
@@ -68,21 +57,23 @@ export default function Layout({ user, view, setView, onLogout, onSync, syncBusy
 
         <button className="sidebar-close mobile-only" type="button" aria-label="Cerrar menú" onClick={()=>setOpen(false)}><X size={20}/></button>
         <nav className="nav-list" aria-label="Módulos de la aplicación">
-          {nav.map((item) => {
-            const Icon = item.icon;
-            return (
-              <button
-                key={item.id}
-                className={`nav-item ${view === item.id ? 'active' : ''}`}
-                onClick={() => {
-                  setView(item.id);
-                  setOpen(false);
-                }}
-              >
-                <Icon size={18} />
-                {item.label}
+          {groups.map(group=>{
+            const GroupIcon=groupIcons[group.id],isExpanded=Boolean(expanded[group.id]),isCurrent=activeGroup===group.id;
+            return <section className="nav-group" key={group.id}>
+              <button type="button" className={`nav-group-toggle ${isCurrent?'current':''}`} aria-expanded={isExpanded} aria-controls={`nav-group-${group.id}`} onClick={()=>setExpanded(previous=>({...previous,[group.id]:!previous[group.id]}))}>
+                <GroupIcon size={19} aria-hidden="true"/>
+                <span>{group.label}</span>
+                <ChevronDown size={17} className="nav-group-chevron" aria-hidden="true"/>
               </button>
-            );
+              <div id={`nav-group-${group.id}`} className="nav-group-items" hidden={!isExpanded}>
+                {group.items.map(item=>{
+                  const Icon=navIcons[item.id],selected=navigationView(view)===item.id;
+                  return <button type="button" key={item.id} className={`nav-item ${selected?'active':''}`} aria-current={selected?'page':undefined} onClick={()=>{setView(item.id);setOpen(false);}}>
+                    <Icon size={18} aria-hidden="true"/><span>{item.label}</span>
+                  </button>;
+                })}
+              </div>
+            </section>;
           })}
         </nav>
 
