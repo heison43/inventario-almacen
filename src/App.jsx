@@ -10,10 +10,11 @@ import ReferenceInventoryPage from './pages/ReferenceInventoryPage.jsx';
 import DifferenceReviewPage from './pages/DifferenceReviewPage.jsx';
 import UsersPage from './pages/UsersPage.jsx';
 import { getCurrentProfile, signOut } from './lib/authService.js';
-import { getPendingInventorySummary,bindOperationalDatabase,accountCacheEnabled,blockOperationalDatabase } from './lib/db.js';
+import { getPendingInventorySummary,listGroupConflicts,bindOperationalDatabase,accountCacheEnabled,blockOperationalDatabase } from './lib/db.js';
 import SyncCenterPage from './pages/SyncCenterPage.jsx';
 import InventoryControlPage from './pages/InventoryControlPage.jsx';
 import EvidenceGalleryPage from './pages/EvidenceGalleryPage.jsx';
+import CountConflictDialog from './components/CountConflictDialog.jsx';
 import {photoRemoteEnabled,syncPhotoEvidence} from './lib/photoRemote.js';
 import { isSupabaseConfigured,supabase } from './lib/supabaseClient.js';
 import {offlineReopenEnabled,rememberVerifiedOfflineAccess,restoreOfflineAccess,clearOfflineGrant} from './lib/offlineAccess.js';
@@ -32,6 +33,7 @@ export default function App() {
   const [syncMessage, setSyncMessage] = useState('');
   const [syncBusy, setSyncBusy] = useState(false);
   const [lastSync, setLastSync] = useState(null);
+  const [conflictDialog,setConflictDialog]=useState(null);
   const syncLock = useRef(false);
   const countNavigationGuard = useRef(null);
   const backgroundPull=useRef(null);
@@ -197,6 +199,7 @@ export default function App() {
         }catch(error){photoMessage='Fotografías pendientes de revisión: '+error.message;}
       }
       const pending = await getPendingInventorySummary();
+      if(pushed.conflictCount){const conflicts=await listGroupConflicts();const first=conflicts.find(row=>row.remote?.updated_at);if(first)setConflictDialog(first);}
       const ok = pushed.ok && pulled?.ok !== false && pending.total === 0;
       setSyncMessage([pushed.message, pulled?.message, photoMessage, 'Pendientes locales: ' + pending.total].filter(Boolean).join(' '));
       if (ok) setLastSync(new Date().toISOString());
@@ -236,7 +239,8 @@ export default function App() {
       onlineMode={isSupabaseConfigured}
       offlineResumed={offlineResumed}
     >
-      {view === 'sync-center' && <SyncCenterPage user={user} onSync={handleSync} syncBusy={syncBusy} lastSync={lastSync} onlineMode={isSupabaseConfigured} offlineResumed={offlineResumed} />}
+      {view === 'sync-center' && <SyncCenterPage user={user} onSync={handleSync} syncBusy={syncBusy} lastSync={lastSync} onlineMode={isSupabaseConfigured} offlineResumed={offlineResumed} onReviewConflict={row=>setConflictDialog(row)} />}
+      {conflictDialog&&<CountConflictDialog key={conflictDialog.id} user={user} row={conflictDialog} onClose={()=>setConflictDialog(null)} onResolved={async()=>{setConflictDialog(null);await handleSync();}} onRefresh={async()=>{const rows=await listGroupConflicts();setConflictDialog(rows.find(r=>r.id===conflictDialog.id)||null);}}/>}
       {view === 'inventory-control' && user.role === 'admin' && <InventoryControlPage onOpenReconciliation={openReconciliation} />}
       {view === 'admin' && <AdminDashboard user={user} onOpenReconciliation={openReconciliation} />}
       {view === 'counter' && <CounterDashboard user={user} onOpenCount={openCount} offlineResumed={offlineResumed} />}

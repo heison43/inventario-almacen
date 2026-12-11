@@ -1059,3 +1059,12 @@ tr.selected-row td:first-child { box-shadow: inset 4px 0 0 #0284c7; }
 @media(max-width:620px){.sync-center-actions{display:grid;grid-template-columns:1fr}.sync-center-actions>button{min-height:44px;overflow-wrap:normal}}
 
 .supervisor-authorization{display:grid;gap:10px;padding:12px;border:1px solid var(--border);border-radius:12px;margin:12px 0}.supervisor-authorization p{margin:0}
+
+.count-conflict-dialog{width:min(calc(100% - 24px),480px);max-height:calc(100dvh - 24px);overflow-y:auto;background:#fff;color:#0f172a;border:0;border-radius:16px;padding:18px;overflow-wrap:anywhere;margin:auto;box-sizing:border-box}
+.count-conflict-dialog[open]{display:grid;gap:12px}
+.count-conflict-dialog::backdrop{background:rgba(15,23,42,.65)}
+.count-conflict-dialog h2{display:flex;align-items:center;gap:8px;font-size:1.15rem;margin:0}.count-conflict-dialog h2 svg{flex-shrink:0;color:#d97706}
+.count-conflict-dialog p{margin:0}.count-conflict-dialog button{min-height:44px}
+.count-conflict-values{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px}
+.count-conflict-values>div{display:grid;gap:4px;border:1px solid #d7dfe8;border-radius:10px;padding:10px;min-width:0;overflow-wrap:anywhere;background:#f8fafc}
+.count-conflict-values strong{font-size:1.4rem}

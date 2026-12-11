@@ -1,11 +1,11 @@
-import { useCallback, useEffect, useState, useRef } from 'react';
+import { useCallback, useEffect, useState } from 'react';
 import PhotoEvidenceBackup from '../components/PhotoEvidenceBackup.jsx';
 import { Download, RefreshCw, HardDrive, ShieldCheck } from 'lucide-react';
 import { createOperationalBackup, getPendingInventorySummary, listGroupConflicts, listLocalGroupCountsForInspection, recoverMissingGroupCounts, listCountResolutionHistory } from '../lib/db.js';
 
 import { inspectBackup, compareBackupCounts } from '../lib/backupInspection.js';
 import { getCurrentProfile } from '../lib/authService.js';
-import { resolveObservedRemoteConflict } from '../lib/conflictResolutionService.js';
+
 
 const LABELS = {
   campaigns: 'Campañas', locations: 'Ubicaciones', snapshot: 'Base de inventario',
@@ -16,12 +16,10 @@ const LABELS = {
   review_recounts: 'Reconteos', review_recount_lines: 'Detalle de reconteos'
 };
 
-export default function SyncCenterPage({ user, onSync, syncBusy, lastSync, onlineMode, offlineResumed=false }) {
+export default function SyncCenterPage({ user, onSync, syncBusy, lastSync, onlineMode, offlineResumed=false,onReviewConflict }) {
   const [summary, setSummary] = useState(null);
   const [conflicts, setConflicts] = useState([]);
-  const [resolving,setResolving]=useState(false);
-  const [decision,setDecision]=useState(null);
-  const supervisorEmail=useRef(null),supervisorPassword=useRef(null);
+
   const [history,setHistory]=useState(null);
   const [inspection, setInspection] = useState(null);
   const [inspecting, setInspecting] = useState(false);
@@ -107,20 +105,6 @@ export default function SyncCenterPage({ user, onSync, syncBusy, lastSync, onlin
       setMessage('Informe generado. No modifica ni autoriza la resolución de los conteos.');
     }catch(error){setMessage(error.message);}
   }
-  async function resolve(){
-    if(!decision||resolving||syncBusy||recovering||!network||!onlineMode||!['admin','contador'].includes(user?.role))return;
-    if(!decision.reason.trim())return;
-    if(!window.confirm('Aceptar la versión del servidor solo en este dispositivo. La versión local quedará archivada con el motivo. No se alterará Supabase. ¿Continuar?'))return;
-    const authorization=user.role==='contador'?{email:supervisorEmail.current?.value||'',password:supervisorPassword.current?.value||''}:null;
-    if(supervisorPassword.current)supervisorPassword.current.value='';
-    setResolving(true);
-    try{
-      await resolveObservedRemoteConflict(user,decision.row,decision.reason,authorization);
-      setMessage('Decisión archivada localmente. Se conserva el conteo del servidor en esta copia; no se modificó Supabase.');
-      setDecision(null);setHistory(null);await refresh();
-    }catch(error){setMessage('No se resolvió el conflicto: '+error.message);}
-    finally{if(authorization)authorization.password='';setResolving(false);}
-  }
   async function browseHistory(){
     if(history){setHistory(null);return;}
     try{setHistory(await listCountResolutionHistory());}
@@ -170,7 +154,7 @@ export default function SyncCenterPage({ user, onSync, syncBusy, lastSync, onlin
       <h3>Conflictos de conteo ({conflicts.length})</h3>
       <p>Los conteos en conflicto permanecen pendientes. Los demás registros válidos pueden sincronizarse. No finalices la ubicación hasta resolver sus conflictos. Conserva el respaldo.</p>
       <button type="button" className="secondary-button" onClick={exportConflicts}>Exportar conflictos para revisión</button>
-      {user?.role!=='admin'&&<p>El supervisor puede revisar el informe o autorizar presencialmente la aceptación de la versión del servidor sin cerrar tu sesión. Si se necesita corregir el servidor, el supervisor debe hacerlo primero desde su cuenta y después actualizar el conflicto. No borres los datos pendientes.</p>}
+      <p>Compara las dos cantidades y decide cuál conservar. No necesitas cambiar de sesión. Si la ubicación está cerrada o cambió de asignación, consulta al supervisor.</p>
       {conflicts.map(row => <details key={row.id} style={{marginBlock:8}}>
         <summary><strong>{row.material_code}</strong> · {row.location} · {row.material_name}</summary>
         <p>{row.reason}</p>
@@ -182,9 +166,8 @@ export default function SyncCenterPage({ user, onSync, syncBusy, lastSync, onlin
           <tr><td>Cuenta</td><td>{row.counted_by || '—'}</td><td>{row.remote?.counted_by || '—'}</td></tr>
           <tr><td>Fecha del conteo</td><td>{row.counted_at ? new Date(row.counted_at).toLocaleString('es-CO') : '—'}</td><td>{row.remote?.counted_at ? new Date(row.remote.counted_at).toLocaleString('es-CO') : '—'}</td></tr>
         </tbody></table></div>
-        {['admin','contador'].includes(user?.role)&&row.remote?.updated_at&&<button type="button" className="secondary-button" disabled={resolving||syncBusy||recovering||!network||!onlineMode} onClick={()=>setDecision({row,reason:''})}>{user.role==='admin'?'Evaluar aceptación del conteo remoto':'Resolver con supervisor'}</button>}
+        {row.remote?.updated_at&&<button type="button" className="secondary-button" disabled={syncBusy||recovering||!network||!onlineMode} onClick={()=>onReviewConflict?.(row)}>Resolver conflicto</button>}
       </details>)}
-      {decision&&<div className="info-box"><strong>{decision.row.material_code} · {decision.row.location}</strong><p>Local: {decision.row.physical_qty??'Pendiente'} · Remoto observado: {decision.row.remote?.physical_qty??'Pendiente'}. Requiere ubicación abierta y revisión vigente.</p><label>Motivo de la decisión<textarea maxLength={500} value={decision.reason} disabled={resolving} onChange={event=>setDecision(old=>({...old,reason:event.target.value}))}/></label>{user.role==='contador'&&<div className="supervisor-authorization" key={decision.row.id}><strong>Autorización del supervisor</strong><p>El supervisor debe ingresar personalmente sus credenciales en un equipo de confianza. No se sustituye la sesión del contador ni se guarda la contraseña en la aplicación.</p><label>Correo del administrador<input ref={supervisorEmail} type="email" autoComplete="off" disabled={resolving}/></label><label>Contraseña del administrador<input ref={supervisorPassword} type="password" autoComplete="off" disabled={resolving}/></label></div>}<div className="button-row"><button type="button" className="primary-button" disabled={resolving||syncBusy||recovering||!network||!onlineMode||!decision.reason.trim()} onClick={resolve}>{resolving?'Verificando…':'Aceptar versión remota localmente'}</button><button type="button" className="secondary-button" disabled={resolving} onClick={()=>setDecision(null)}>Cancelar</button></div></div>}
     </section>}
     <section className="found-form" aria-label="Inspección de respaldo">
       <h3>Inspeccionar respaldo JSON</h3>
