@@ -21,7 +21,8 @@ import {
 } from './db.js';
 import { isSupabaseConfigured, supabase } from './supabaseClient.js';
 import { syncReviewPendingChanges } from './reviewService.js';
-import { decideCountWrite, sameCountPayload } from './countConflict.js';
+import { decideDeviceCountWrite, sameCountPayload } from './countConflict.js';
+import {countDeviceId} from './countDevice.js';
 import { equivalentImportRow,importRowDifferences,isInitialImportLocation,validateImportRelations,validateInitialImportBundle,classifyRecoveredLocation,readImportRowsByIdentity } from './importRetryRules.js';
 import { planCounterLocationWrite } from './locationWriteRules.js';
 
@@ -99,11 +100,12 @@ async function upsertInChunks(table, rows, options = {}) {
 // solo pueden modificar la revisión exacta sobre la que se hizo el conteo.
 async function pushGroupCountsSafely(pending, user) {
   const conflicts = [];
+  const deviceId=countDeviceId();
   let confirmed = 0;
   for (const chunk of chunkRows(pending, 100)) {
     const payloadById = new Map(chunk.map(sent => {
       const { sync_status, created_at, _base_updated_at, _sync_conflict, ...row } = sent;
-      return [sent.id, { ...row, counted_by: row.counted_by || user?.email || '', updated_at: row.updated_at || new Date().toISOString() }];
+      return [sent.id, { ...row, last_writer_device:deviceId, counted_by: row.counted_by || user?.email || '', updated_at: row.updated_at || new Date().toISOString() }];
     }));
     const { data, error } = await supabase.from('group_counts').select('*').in('id', chunk.map(row => row.id));
     if (error) throw new Error('group_counts: ' + error.message);
@@ -121,10 +123,10 @@ async function pushGroupCountsSafely(pending, user) {
     for (const sent of chunk) {
       const payload = payloadById.get(sent.id);
       const remote = remoteById.get(sent.id);
-      const decision = decideCountWrite({ ...payload, _base_updated_at: sent._base_updated_at }, remote);
+      const decision = decideDeviceCountWrite({ ...payload, _base_updated_at: sent._base_updated_at }, remote,deviceId);
       if (decision === 'confirmed') { await confirm(sent, remote); continue; }
       if (decision === 'insert') { inserts.push(sent); continue; }
-      if (decision === 'conflict') { await conflict(sent,remote,'La revisión remota cambió o no está disponible.'); continue; }
+      if (decision === 'conflict') { await conflict(sent,remote,'Existe un conteo previo de otro dispositivo, de origen desconocido o con una revisión diferente. Confirma cuál conservar.'); continue; }
       // El nuevo timestamp debe diferir del anterior incluso con reloj desajustado.
       const nextTime = new Date(Math.max(Date.now(), Date.parse(remote.updated_at) + 1)).toISOString();
       const { id, ...patch } = payload;
