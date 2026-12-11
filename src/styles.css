@@ -1070,3 +1070,72 @@ tr.selected-row td:first-child { box-shadow: inset 4px 0 0 #0284c7; }
 .count-conflict-values strong{font-size:1.4rem}
 
 .count-history-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,280px),1fr));gap:12px;margin:16px 0}.count-history-card{display:grid;gap:8px;border:1px solid #d7dfe8;border-radius:12px;padding:12px;min-width:0;overflow-wrap:anywhere}.count-history-card p{margin:4px 0}
+
+/* Administrative campaigns: contain intrinsic widths at every nested grid.
+   Only this module is affected; count tables keep their existing layout. */
+.admin-campaign-page,.admin-campaign-page .campaign-admin-list,
+.admin-campaign-page .admin-campaign-card,.admin-campaign-page .bulk-assignment-card{
+ grid-template-columns:minmax(0,1fr)
+}
+.admin-campaign-page,.admin-campaign-page>.panel-card,
+.admin-campaign-page .campaign-admin-list,.admin-campaign-page .admin-campaign-card,
+.admin-campaign-page .assignment-panel,.admin-campaign-page .bulk-assignment-card,
+.admin-campaign-page .bulk-assignment-grid,.admin-campaign-page .bulk-assignment-grid>*,
+.admin-campaign-page .mapping-card,.admin-campaign-page .mapping-grid>*,
+.admin-campaign-page .form-grid>*,.admin-campaign-page .campaign-card-head>div,
+.admin-campaign-page .admin-assignment-table,.admin-campaign-page label,
+.admin-campaign-page input,.admin-campaign-page select{
+ min-width:0;max-width:100%
+}
+.admin-campaign-page .campaign-card-head h3,
+.admin-campaign-page .campaign-card-head p,.admin-campaign-page .metrics-row,
+.admin-campaign-page .assignment-panel summary,.admin-campaign-page .info-box,
+.admin-campaign-page .mapping-card p,.admin-campaign-page .upload-box,
+.admin-campaign-page .bulk-assignment-card p{overflow-wrap:anywhere}
+.admin-campaign-page .assignment-panel summary svg{flex-shrink:0}
+.admin-campaign-page .assignment-panel summary span{min-width:0}
+.admin-campaign-page .inline-check{width:100%;align-items:flex-start}
+.admin-campaign-page .inline-check input{flex:0 0 auto;width:auto;margin-top:3px}
+.admin-campaign-page .inline-check>span{min-width:0;overflow-wrap:anywhere}
+.admin-campaign-page .admin-check-help{display:block;font-weight:500;line-height:1.35;margin-top:4px}
+.admin-campaign-page .assignment-field-caption{display:none}
+.admin-campaign-page .assignment-status-actions{display:flex;align-items:center;gap:6px;flex-wrap:wrap}
+.admin-campaign-page .admin-assignment-table table{table-layout:fixed}
+.admin-campaign-page .admin-assignment-table th:nth-child(1){width:25%}
+.admin-campaign-page .admin-assignment-table th:nth-child(2){width:22%}
+.admin-campaign-page .admin-assignment-table th:nth-child(3){width:20%}
+.admin-campaign-page .admin-assignment-table th:nth-child(4){width:33%}
+.admin-campaign-page .admin-assignment-table td,.admin-campaign-page .admin-assignment-table th{overflow-wrap:anywhere}
+.admin-campaign-page .admin-assignment-table select{width:100%;text-overflow:ellipsis}
+@media(max-width:980px){
+ .admin-campaign-page .campaign-card-head{align-items:stretch}
+ .admin-campaign-page .campaign-card-head .compact-actions{width:100%}
+ .admin-campaign-page .metrics-row{gap:8px 14px}
+ .admin-campaign-page .metrics-row>span:last-child{flex-basis:100%}
+}
+@media(max-width:760px){
+ .admin-campaign-page .admin-assignment-table{border:0;background:transparent;overflow:visible;max-height:none}
+ .admin-campaign-page .admin-assignment-table table,
+ .admin-campaign-page .admin-assignment-table tbody{display:block;width:100%;min-width:0}
+ .admin-campaign-page .admin-assignment-table thead{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%);white-space:nowrap}
+ .admin-campaign-page .admin-assignment-table tbody{display:grid;gap:10px}
+ .admin-campaign-page .admin-assignment-table tbody tr{display:grid;grid-template-columns:minmax(0,1fr);gap:10px;border:1px solid var(--border);border-radius:14px;padding:12px;background:#fff;min-width:0}
+ .admin-campaign-page .admin-assignment-table tbody td{display:block;padding:0;border:0;min-width:0;max-width:100%;background:transparent}
+ .admin-campaign-page .assignment-location strong{font-size:1rem;overflow-wrap:anywhere}
+ .admin-campaign-page .assignment-status-actions{justify-content:space-between}
+ .admin-campaign-page .assignment-field-caption{display:block;font-size:.83rem;color:var(--muted)}
+ .admin-campaign-page .admin-assignment-table select{min-height:44px}
+ .admin-campaign-page .assignment-status-actions button{min-height:44px;padding:9px 12px;font-size:.85rem}
+}
+@media(max-width:620px){
+ .admin-campaign-page{gap:12px}
+ .admin-campaign-page .admin-campaign-card,.admin-campaign-page .bulk-assignment-card,
+ .admin-campaign-page .mapping-card{padding:12px;border-radius:14px}
+ .admin-campaign-page .campaign-card-head .compact-actions{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:8px}
+ .admin-campaign-page .compact-actions>button{padding:9px 8px;font-size:.82rem;min-height:44px;overflow-wrap:normal}
+ .admin-campaign-page .compact-actions svg{flex-shrink:0}
+ .admin-campaign-page .section-title .secondary-button,.admin-campaign-page .bulk-apply-button{min-height:44px}
+ .admin-campaign-page .bulk-assignment-grid select,.admin-campaign-page .mapping-grid select{min-height:44px;text-overflow:ellipsis}
+ .admin-campaign-page .upload-box{padding:16px 10px}
+ .admin-campaign-page .mapping-card>.primary-button{width:100%;min-height:44px}
+}

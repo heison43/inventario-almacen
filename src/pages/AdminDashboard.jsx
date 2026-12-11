@@ -277,7 +277,7 @@ export default function AdminDashboard({ user, onOpenReconciliation }) {
   const technicalFields = REQUIRED_FIELDS.filter((field) => technicalMappingFields.includes(field.key));
 
   return (
-    <div className="page-grid">
+    <div className="page-grid admin-campaign-page">
       <section className="panel-card wide-card">
         <div className="section-title">
           <div>
@@ -307,7 +307,7 @@ export default function AdminDashboard({ user, onOpenReconciliation }) {
 
         <label className="inline-check">
           <input type="checkbox" checked={filterByZone} onChange={(e) => setFilterByZone(e.target.checked)} />
-          Importar solo ubicaciones cuya zona calculada sea <strong>{normalizedZone || 'la zona indicada'}</strong>
+          <span>Importar solo ubicaciones cuya zona calculada sea <strong>{normalizedZone || 'la zona indicada'}</strong></span>
         </label>
 
         <div className="info-box soft">
@@ -322,8 +322,7 @@ export default function AdminDashboard({ user, onOpenReconciliation }) {
 
         {import.meta.env.VITE_ENABLE_BLIND_COUNT === 'true' && <label className="inline-check">
           <input type="checkbox" checked={blindCount} onChange={e=>setBlindCount(e.target.checked)} disabled={loading}/>
-          Conteo ciego (opcional)
-          <small>Oculta cantidades y diferencias en la pantalla de conteo para los contadores. No restringe el acceso a otros módulos ni a la base local.</small>
+          <span>Conteo ciego (opcional)<small className="admin-check-help">Oculta cantidades y diferencias en la pantalla de conteo para los contadores. No restringe el acceso a otros módulos ni a la base local.</small></span>
         </label>}
 
         <label className="upload-box">
@@ -400,7 +399,7 @@ export default function AdminDashboard({ user, onOpenReconciliation }) {
               </div>
 
               <details className="assignment-panel">
-                <summary><UsersRound size={16} /> Abrir asignación de ubicaciones por contador y grupo</summary>
+                <summary><UsersRound size={16} aria-hidden="true" /> <span>Asignación de ubicaciones por contador y grupo</span></summary>
 
                 <div className="bulk-assignment-card">
                   <div>
@@ -436,7 +435,7 @@ export default function AdminDashboard({ user, onOpenReconciliation }) {
                       >
                         <option value="">No cambiar grupo</option>
                         <option value="__clear__">Quitar grupo</option>
-                        {GROUPS.map((group) => <option key={group} value={group}>{group}</option>)}
+                        {GROUPS.map((group) => <option key={group} value={group}>{group.replace('grupo','Grupo ')}</option>)}
                       </select>
                     </label>
                     <label>
@@ -465,34 +464,34 @@ export default function AdminDashboard({ user, onOpenReconciliation }) {
                   </small>
                 </div>
 
-                <div className="responsive-table compact-table">
-                  <table>
-                    <thead>
-                      <tr>
-                        <th>Ubicación</th>
-                        <th>Estado</th>
-                        <th>Grupo</th>
-                        <th>Contador asignado</th>
+                <div className="responsive-table compact-table admin-assignment-table">
+                  <table role="table" aria-label={`Asignación de ubicaciones: ${campaign.name}`}>
+                    <thead role="rowgroup">
+                      <tr role="row">
+                        <th role="columnheader" scope="col">Ubicación</th>
+                        <th role="columnheader" scope="col">Estado</th>
+                        <th role="columnheader" scope="col">Grupo</th>
+                        <th role="columnheader" scope="col">Contador asignado</th>
                       </tr>
                     </thead>
-                    <tbody>
+                    <tbody role="rowgroup">
                       {campaign.locations.map((location) => (
-                        <tr key={location.id}>
-                          <td><strong>{location.location}</strong></td>
-                          <td><span className={`status-pill ${location.status}`}>{statusLabel(location.status)}</span>{location.status === "finalizada" && <button type="button" className="secondary-button" onClick={() => reopenLocation(location)}>Reabrir</button>}</td>
-                          <td>
-                            <select value={location.assigned_group || ''} onChange={(e) => assignLocation(location.id, { assigned_group: e.target.value || null })}>
+                        <tr role="row" key={location.id}>
+                          <td role="cell" className="assignment-location"><strong>{location.location}</strong></td>
+                          <td role="cell" className="assignment-status"><div className="assignment-status-actions"><span className={`status-pill ${location.status}`}>{statusLabel(location.status)}</span>{location.status === "finalizada" && <button type="button" className="secondary-button" aria-label={`Reabrir ${location.location}`} onClick={() => reopenLocation(location)}>Reabrir</button>}</div></td>
+                          <td role="cell" className="assignment-group">
+                            <label><span className="assignment-field-caption">Grupo</span><select aria-label={`Grupo de ${location.location}`} value={location.assigned_group || ''} onChange={(e) => assignLocation(location.id, { assigned_group: e.target.value || null })}>
                               <option value="">Sin grupo</option>
-                              {GROUPS.map((group) => <option key={group} value={group}>{group}</option>)}
-                            </select>
+                              {GROUPS.map((group) => <option key={group} value={group}>{group.replace('grupo','Grupo ')}</option>)}
+                            </select></label>
                           </td>
-                          <td>
-                            <select value={location.assigned_to || ''} onChange={(e) => assignLocation(location.id, { assigned_to: e.target.value || null })}>
+                          <td role="cell" className="assignment-counter">
+                            <label><span className="assignment-field-caption">Contador asignado</span><select aria-label={`Contador de ${location.location}`} value={location.assigned_to || ''} onChange={(e) => assignLocation(location.id, { assigned_to: e.target.value || null })}>
                               <option value="">Sin asignar</option>
                               {counters.map((counter) => (
                                 <option key={counter.id} value={counter.email}>{counter.name} · {counter.email}</option>
                               ))}
-                            </select>
+                            </select></label>
                           </td>
                         </tr>
                       ))}
