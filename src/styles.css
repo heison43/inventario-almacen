@@ -1057,3 +1057,5 @@ tr.selected-row td:first-child { box-shadow: inset 4px 0 0 #0284c7; }
 }
 
 @media(max-width:620px){.sync-center-actions{display:grid;grid-template-columns:1fr}.sync-center-actions>button{min-height:44px;overflow-wrap:normal}}
+
+.supervisor-authorization{display:grid;gap:10px;padding:12px;border:1px solid var(--border);border-radius:12px;margin:12px 0}.supervisor-authorization p{margin:0}
