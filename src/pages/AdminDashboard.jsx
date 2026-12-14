@@ -160,7 +160,7 @@ export default function AdminDashboard({ user, onOpenReconciliation }) {
   }
 
   async function reopenLocation(location) {
-    if (!window.confirm('¿Reabrir ' + location.location + '? Verifica previamente que la zona siga bloqueada en WMS o que el procedimiento autorice la corrección.')) return;
+    if (!window.confirm('¿Reabrir ' + location.location + '? Se habilitará nuevamente la edición de sus conteos. Sincroniza y coordina la corrección con el equipo asignado.')) return;
     try {
       const updated = await reopenLocationLocally(location.id, user);
       updateCampaignLocationState(location.id, updated);

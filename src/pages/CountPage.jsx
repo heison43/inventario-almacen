@@ -394,7 +394,7 @@ export default function CountPage({ user, campaignId, locationId, selectedGroup,
       const updated = await finalizeLocationLocally(locationId,assignmentScope);
       setLocation(updated);
       setShowFoundForm(false);
-      setMessage('Ubicación finalizada localmente. Confirma la sincronización antes de liberar la zona en WMS.');
+      setMessage('Ubicación finalizada localmente. Sincroniza para confirmar el cierre en el servidor.');
     } catch (error) { setMessage(error.message); }
   }
 
@@ -442,7 +442,7 @@ export default function CountPage({ user, campaignId, locationId, selectedGroup,
         </div>
       </div>
 
-      {closed && <div className="info-box" role="status">Ubicación finalizada: consulta en solo lectura. Solicita al administrador una reapertura si necesitas corregirla. La liberación de WMS es un paso independiente.</div>}
+      {closed && <div className="info-box" role="status">Ubicación finalizada: consulta en solo lectura. Si necesitas realizar una corrección, solicita al administrador la reapertura de esta ubicación.</div>}
       {blind&&<p className="info-box">Conteo ciego: registra lo observado físicamente. Las diferencias se revisan en conciliación.</p>}
       <div className="stats-grid six-cols">
         <Stat label="Total códigos" value={stats.total} />
