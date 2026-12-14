@@ -35,7 +35,7 @@ self.addEventListener('fetch', event => {
       return cached||fetch(request);
     }
     try{
-      const response=await fetch(request);
+      const response=await fetch(request,{cache:'no-store'});
       if(![502,503,504].includes(response.status))return response;
       return (await cache.match('/index.html'))||response;
     }catch(error){

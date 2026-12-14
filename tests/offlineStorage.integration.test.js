@@ -83,3 +83,17 @@ test('catálogo local consulta por código exacto y no forma parte de la cola op
  assert.equal((await readMaterialCatalogLocal('0001')).find(x=>x.unit==='EA').unit_price,0);
  assert.ok(!OPERATIONAL_STORES.includes('material_catalog'));
 });
+
+test('la versión 13 reabre la base del catálogo y conserva los registros pendientes',async()=>{
+ const name='catalog-version-13-regression';
+ const first=await openOperationalDatabase(name);
+ assert.equal(first.version,13);
+ await first.put('group_counts',{id:'version13-count',physical_qty:7,sync_status:'pending'});
+ await first.put('material_catalog',{material_code:'0001',unit:'EA',material_name:'Disco'});
+ first.close();
+ const second=await openOperationalDatabase(name);
+ assert.equal(second.version,13);
+ assert.equal((await second.get('group_counts','version13-count')).physical_qty,7);
+ assert.equal((await second.get('material_catalog',['0001','EA'])).material_name,'Disco');
+ second.close();
+});

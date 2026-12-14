@@ -83,7 +83,11 @@ export default function LoginPage({ onLogin, initialError = '' }) {
           </button>
         </form>
 
-        {message && <div className="info-box warning-box">{message}</div>}
+        {message && <div className="info-box warning-box" role="alert">
+          {/requested version|VersionError|versión.*base local/i.test(message)
+            ? <>La aplicación cargada es incompatible con la versión de la base local. Tus datos se conservan. Conéctate a internet, cierra las demás pestañas y ventanas de Inventario Almacén y vuelve a abrir la aplicación. Si persiste, presiona Ctrl+F5. No borres los datos del sitio.</>
+            : message}
+        </div>}
         <div className="info-box">
           {isSupabaseConfigured
             ? 'Para registrarse, el administrador debe haber autorizado previamente el correo desde la pantalla Usuarios.'
