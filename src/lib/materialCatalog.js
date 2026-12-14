@@ -28,7 +28,7 @@ export async function downloadMaterialCatalog(){
 }
 export async function lookupMasterCatalog(code,{online=true}={}){
  if(online&&isSupabaseConfigured&&navigator.onLine){
-  try{const {data,error}=await supabase.from('inventory_material_catalog').select(columns).eq('material_code',code).order('unit').limit(100);if(!error)return {rows:data||[],partial:false};}catch{}
+  try{const {data,error}=await supabase.from('inventory_material_catalog').select(columns).eq('material_code',code).order('unit').limit(100).abortSignal(AbortSignal.timeout(6000));if(!error)return {rows:data||[],partial:false};}catch{}
  }
  return {rows:await readMaterialCatalogLocal(code),partial:online&&isSupabaseConfigured&&navigator.onLine};
 }

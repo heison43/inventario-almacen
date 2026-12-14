@@ -1,7 +1,7 @@
 import 'fake-indexeddb/auto';
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {openOperationalDatabase,OPERATIONAL_STORES,saveCampaignBundleLocal,updateGroupCount,buildGroupCountId,readLocationCountBundle,finalizeLocationLocally,createOperationalBackup,getPendingInventorySummary,currentLocationWrites,updateLocation,createDiscoveredLocation,saveFoundItem} from '../src/lib/db.js';
+import {openOperationalDatabase,OPERATIONAL_STORES,saveCampaignBundleLocal,updateGroupCount,buildGroupCountId,readLocationCountBundle,finalizeLocationLocally,createOperationalBackup,getPendingInventorySummary,currentLocationWrites,updateLocation,createDiscoveredLocation,saveFoundItem,readMaterialCatalogLocal,replaceMaterialCatalogLocal} from '../src/lib/db.js';
 import {createAccountCacheBinding} from '../src/lib/accountCacheRules.js';
 
 const profile={id:'12345678-1234-1234-1234-123456789abc',email:'general@example.com',role:'contador',active:true};
@@ -74,4 +74,12 @@ test('ubicaciones encontradas separadas por almacén; los materiales heredan su 
  assert.equal((await createDiscoveredLocation({...args,warehouse:'Platanal',location:'2H01H0601'})).ok,false);
  const found=await saveFoundItem({location_id:b.location.id,campaign_id:campaign.id,warehouse:'Higabra',zone:'2H01H07',location:'2H01H0703',material_code:'001',unit:'EA',physical_qty:3},{user:profile,group:'grupo1'});
  assert.equal(found.warehouse,'Platanal');assert.equal(found.system_qty,0);
+});
+
+test('catálogo local consulta por código exacto y no forma parte de la cola operativa',async()=>{
+ await replaceMaterialCatalogLocal([{material_code:'0001',unit:'EA',material_name:'Disco',unit_price:0},{material_code:'0001',unit:'ST',material_name:'Disco',unit_price:5},{material_code:'1',unit:'EA',material_name:'Otro'}]);
+ assert.equal((await readMaterialCatalogLocal('0001')).length,2);
+ assert.equal((await readMaterialCatalogLocal('1'))[0].material_name,'Otro');
+ assert.equal((await readMaterialCatalogLocal('0001')).find(x=>x.unit==='EA').unit_price,0);
+ assert.ok(!OPERATIONAL_STORES.includes('material_catalog'));
 });

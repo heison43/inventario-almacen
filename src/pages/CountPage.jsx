@@ -293,7 +293,8 @@ export default function CountPage({ user, campaignId, locationId, selectedGroup,
   useEffect(()=>{
     catalogRequest.current++;setCatalogResult(null);setCatalogBusy(false);
     if(!showFoundForm||closed||!foundForm.material_code.trim())return;
-    const timer=setTimeout(()=>suggestFoundMaterial(),400);
+    setCatalogBusy(true);
+    const timer=setTimeout(()=>suggestFoundMaterial(),650);
     return()=>{clearTimeout(timer);catalogRequest.current++;};
   },[foundForm.material_code,showFoundForm,campaignId,locationId,closed]);
 

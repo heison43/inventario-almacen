@@ -38,6 +38,7 @@ export default function CounterDashboard({ user, onOpenCount, offlineResumed=fal
   const [manualFormCampaignId, setManualFormCampaignId] = useState('');
   const [manualLocationValue, setManualLocationValue] = useState('');
   const [manualWarehouse,setManualWarehouse]=useState('');
+  const [customWarehouse,setCustomWarehouse]=useState('');
   const [manualBusy,setManualBusy]=useState(false);
   const [manualGroupValue, setManualGroupValue] = useState(savedFilters.selectedGroup && savedFilters.selectedGroup !== 'todos' ? savedFilters.selectedGroup : '');
 
@@ -101,13 +102,14 @@ export default function CounterDashboard({ user, onOpenCount, offlineResumed=fal
     if(!isAdmin&&(!validCountingGroup(selectedGroup)||!campaign.locations.some(row=>canCountLocation(row,user,selectedGroup)))){setMessage('Selecciona una campaña asignada a tu grupo.');return;}
     const assignedEmail = isAdmin && selectedUser !== 'todos' ? selectedUser : (user?.email || '');
     if(manualBusy)return;
-    if(!manualWarehouse.trim()){setMessage('Selecciona el almacén lógico de la ubicación encontrada.');return;}
+    const warehouseName=(manualWarehouse==='__other__'?customWarehouse:manualWarehouse).trim();
+    if(!warehouseName){setMessage('Selecciona el almacén lógico de la ubicación encontrada.');return;}
     setManualBusy(true);
     try{
     const result = await createDiscoveredLocation({
       campaign,
       location: manualLocationValue,
-      warehouse: manualWarehouse,
+      warehouse: warehouseName,
       assignedGroup: selectedManualGroup,
       userEmail: assignedEmail
     });
@@ -115,7 +117,7 @@ export default function CounterDashboard({ user, onOpenCount, offlineResumed=fal
     setMessage(result.message || (result.ok ? 'Ubicación encontrada agregada.' : 'No se pudo agregar la ubicación.'));
     if (!result.ok) return;
 
-    setManualLocationValue('');setManualWarehouse('');
+    setManualLocationValue('');setManualWarehouse('');setCustomWarehouse('');
     setManualFormCampaignId('');
     if (selectedManualGroup && selectedManualGroup !== selectedGroup) {
       setSelectedGroup(selectedManualGroup);
@@ -196,7 +198,7 @@ export default function CounterDashboard({ user, onOpenCount, offlineResumed=fal
                       type="button"
                       onClick={() => {
                         setManualFormCampaignId((current) => current === campaign.id ? '' : campaign.id);
-                         setManualWarehouse('');setManualLocationValue('');
+                         setManualWarehouse('');setCustomWarehouse('');setManualLocationValue('');
                         setManualGroupValue(selectedGroup !== 'todos' ? selectedGroup : (manualGroupValue || ''));
                       }}
                     >
@@ -220,8 +222,12 @@ export default function CounterDashboard({ user, onOpenCount, offlineResumed=fal
                       </label>
                       <label>
                          Almacén lógico *
-                         <input list="found-warehouse-options" value={manualWarehouse} onChange={e=>setManualWarehouse(e.target.value)} placeholder="Selecciona o escribe el almacén exacto" />
-                         <datalist id="found-warehouse-options">{[...new Set([...campaigns.flatMap(c=>[c.warehouse,...c.locations.map(l=>l.warehouse)]),'Higabra','Platanal'].filter(Boolean))].sort().map(name=><option key={name} value={name}/>)}</datalist>
+                         <select value={manualWarehouse} onChange={e=>{setManualWarehouse(e.target.value);setCustomWarehouse('');}}>
+                           <option value="">Selecciona almacén</option>
+                           {[...new Set([...campaigns.flatMap(c=>[c.warehouse,...c.locations.map(l=>l.warehouse)]),'Higabra','Platanal'].filter(Boolean))].sort().map(name=><option key={name} value={name}>{name}</option>)}
+                           <option value="__other__">Otro almacén</option>
+                         </select>
+                         {manualWarehouse==='__other__'&&<input aria-label="Nombre exacto del almacén" value={customWarehouse} onChange={e=>setCustomWarehouse(e.target.value)} placeholder="Nombre exacto del almacén"/>}
                          <small>Los materiales nuevos de esta ubicación quedarán en este almacén.</small>
                        </label>
                        <label>
@@ -232,7 +238,7 @@ export default function CounterDashboard({ user, onOpenCount, offlineResumed=fal
                         </select>
                       </label>
                       <div className="button-row">
-                        <button className="primary-button" type="button" disabled={manualBusy||!manualWarehouse.trim()} onClick={() => addDiscoveredLocation(campaign)}><Plus size={16} /> Crear ubicación</button>
+                        <button className="primary-button" type="button" disabled={manualBusy||!(manualWarehouse==='__other__'?customWarehouse:manualWarehouse).trim()} onClick={() => addDiscoveredLocation(campaign)}><Plus size={16} /> Crear ubicación</button>
                         <button className="secondary-button" type="button" onClick={() => setManualFormCampaignId('')}><X size={16} /> Cancelar</button>
                       </div>
                     </div>
