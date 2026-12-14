@@ -163,6 +163,7 @@ export async function buildMaterialLookup(materialCode) {
       raw_lines: 0,
       department: '',
       purchase_order: '',
+      reference_unit_price:found.reference_unit_price??null,
       unit_price: 0,
       total_value: 0,
       difference_value: 0
@@ -274,6 +275,7 @@ export async function buildReconciliation(campaignId) {
       raw_lines: 0,
       department: '',
       purchase_order: '',
+      reference_unit_price:found.reference_unit_price??null,
       unit_price: 0,
       total_value: 0,
       difference_value: 0
@@ -335,7 +337,8 @@ export function exportReconciliationXlsx(rows, fileName = 'conciliacion-inventar
       HoraConteo: hora,
       EstadoFisico: labels[row.material_condition] || labels.buen_estado,
       CantidadEstadoFisico: row.condition_qty ?? '',
-      Comentario: row.comment || ''
+      Comentario: row.comment || '',
+      'Precio unitario de referencia (nuevo)':row.reference_unit_price??''
     };
   });
 

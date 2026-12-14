@@ -1,3 +1,4 @@
+import MaterialCatalogPanel from '../components/MaterialCatalogPanel.jsx';
 import { FileSpreadsheet, RefreshCw, Trash2, UsersRound } from 'lucide-react';
 import { useEffect, useMemo, useState } from 'react';
 import { listAppUsers, listCampaigns, listLocations, reopenLocationLocally, updateLocation, updateLocationsBulk } from '../lib/db.js';
@@ -278,6 +279,7 @@ export default function AdminDashboard({ user, onOpenReconciliation }) {
 
   return (
     <div className="page-grid admin-campaign-page">
+      {isSupabaseConfigured&&<section className="panel-card"><MaterialCatalogPanel admin/></section>}
       <section className="panel-card wide-card">
         <div className="section-title">
           <div>

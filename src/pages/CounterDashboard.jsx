@@ -1,3 +1,4 @@
+import MaterialCatalogPanel from '../components/MaterialCatalogPanel.jsx';
 import { ArrowLeft, ChevronRight, Plus, RefreshCw, Search, X, MapPin } from 'lucide-react';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { createDiscoveredLocation, listAppUsers, readCounterDashboardLocal } from '../lib/db.js';
@@ -129,6 +130,7 @@ export default function CounterDashboard({ user, onOpenCount, offlineResumed=fal
 
   return (
     <section className="panel-card wide-card counter-dashboard">
+      {isSupabaseConfigured&&!offlineResumed&&<MaterialCatalogPanel/>}
       <div className="section-title">
         <div>
           <h2>Mis campañas de conteo</h2>

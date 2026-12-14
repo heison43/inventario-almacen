@@ -290,16 +290,24 @@ export default function CountPage({ user, campaignId, locationId, selectedGroup,
     } catch (error) { setMessage('No se guardó el conteo: ' + error.message); return false; }
   }
 
-  useEffect(()=>{catalogRequest.current++;setCatalogResult(null);setCatalogBusy(false);},[foundForm.material_code,showFoundForm,campaignId,locationId]);
+  useEffect(()=>{
+    catalogRequest.current++;setCatalogResult(null);setCatalogBusy(false);
+    if(!showFoundForm||closed||!foundForm.material_code.trim())return;
+    const timer=setTimeout(()=>suggestFoundMaterial(),400);
+    return()=>{clearTimeout(timer);catalogRequest.current++;};
+  },[foundForm.material_code,showFoundForm,campaignId,locationId,closed]);
 
   async function suggestFoundMaterial(){
     const code=foundForm.material_code.trim();
-    if(!code||closed||catalogBusy)return;
+    if(!code||closed)return;
     const request=++catalogRequest.current;
     setCatalogBusy(true);setCatalogResult(null);
     try{
-      const result=await lookupMaterialSuggestions(code,user);
-      if(request===catalogRequest.current)setCatalogResult({...result,code});
+      const result=await lookupMaterialSuggestions(code,user,{online:!offlineResumed});
+      if(request===catalogRequest.current){
+       setCatalogResult({...result,code});
+       if(result.suggestions.length===1){const s=result.suggestions[0];setFoundForm(current=>current.material_code.trim()!==code?current:({...current,material_name:current.material_name||s.name,material_name_cn:current.material_name_cn||s.chinese,unit:current.unit||s.unit,reference_unit_price:(!current.unit||current.unit===s.unit)?s.price??null:null}));}
+      }
     }catch(error){
       if(request===catalogRequest.current)setCatalogResult({code,suggestions:[],partial:true});
     }finally{if(request===catalogRequest.current)setCatalogBusy(false);}
@@ -308,15 +316,16 @@ export default function CountPage({ user, campaignId, locationId, selectedGroup,
   function applyMaterialSuggestion(suggestion){
     if(!catalogResult||catalogResult.code!==foundForm.material_code.trim())return;
     setFoundForm(current=>({...current,
-      material_name:current.material_name||suggestion.name,
-      material_name_cn:current.material_name_cn||suggestion.chinese,
-      unit:current.unit||suggestion.unit
+      material_name:suggestion.name,
+      material_name_cn:suggestion.chinese,
+      unit:suggestion.unit,
+      reference_unit_price:suggestion.price??null
     }));
   }
 
   async function addFoundItem(event) {
     event.preventDefault();
-    if (closed || loadingLocation) return;
+    if (closed || loadingLocation || catalogBusy) return;
     if (!foundForm.material_code.trim() || foundForm.physical_qty === '') {
       setMessage('Para agregar un código nuevo debes ingresar mínimo código y cantidad física.');
       return;
@@ -340,6 +349,7 @@ export default function CountPage({ user, campaignId, locationId, selectedGroup,
       material_name: foundForm.material_name.trim() || 'Material no inventariado',
       material_name_cn: foundForm.material_name_cn.trim(),
       unit: foundForm.unit.trim(),
+      reference_unit_price:foundForm.reference_unit_price??null,
       batch: foundForm.batch.trim() || 'S/L',
       physical_qty: physical,
       material_condition: foundForm.material_condition,
@@ -495,7 +505,7 @@ export default function CountPage({ user, campaignId, locationId, selectedGroup,
           <div className="form-grid four-cols">
             <label>
               Código *
-              <input value={foundForm.material_code} onChange={(e) => setFoundForm((current) => ({ ...current, material_code: e.target.value }))} />
+              <input value={foundForm.material_code} onChange={(e) => setFoundForm((current) => ({ ...current, material_code: e.target.value, material_name:'',material_name_cn:'',unit:'',reference_unit_price:null }))} />
             </label>
             <label>
               Nombre material
@@ -507,7 +517,7 @@ export default function CountPage({ user, campaignId, locationId, selectedGroup,
             </label>
             <label>
               UM
-              <input value={foundForm.unit} onChange={(e) => setFoundForm((current) => ({ ...current, unit: e.target.value }))} placeholder="EA, ST, M3..." />
+              <input value={foundForm.unit} onChange={(e) => setFoundForm((current) => ({ ...current, unit: e.target.value,reference_unit_price:null }))} placeholder="EA, ST, M3..." />
             </label>
             <label>
               Lote opcional
@@ -533,20 +543,20 @@ export default function CountPage({ user, campaignId, locationId, selectedGroup,
             </label>
           </div>
           <div className="found-form">
-            <button type="button" className="secondary-button" disabled={catalogBusy||!foundForm.material_code.trim()} onClick={suggestFoundMaterial}>{catalogBusy?'Buscando en archivos locales…':'Buscar descripción y UM en catálogo local'}</button>
+            <button type="button" className="secondary-button" disabled={catalogBusy||!foundForm.material_code.trim()} onClick={suggestFoundMaterial}>{catalogBusy?'Buscando en archivos locales…':'Buscar referencia por código'}</button>
             {catalogResult?.code===foundForm.material_code.trim()&&<>
-              {catalogResult.partial&&<p>Alguna fuente local no pudo consultarse.</p>}
+              {catalogResult.partial&&<p>Alguna fuente no pudo consultarse. Se muestran las referencias disponibles.</p>}
               {!catalogResult.suggestions.length?<p>No hay coincidencias exactas en los archivos disponibles. Puedes completar los datos manualmente.</p>:<>
-                <p>Selecciona la referencia adecuada. Se completan solamente los campos vacíos; verifica descripción y unidad.</p>
+                <p>Una coincidencia se completa automáticamente. Si hay varias, selecciona la referencia adecuada y verifica descripción y unidad.</p>
                 {catalogResult.suggestions.map((item,i)=><div key={i} className="info-box">
-                  <strong>{item.name||'Sin descripción'}</strong><p>{item.chinese} · UM: {item.unit||'Sin UM'} · {item.source}</p>
+                  <strong>{item.name||'Sin descripción'}</strong><p>{item.chinese} · UM: {item.unit||'Sin UM'} · {item.source}{item.price!=null?' · Precio ref.: '+formatNumber(item.price):''}</p>
                   <button type="button" className="secondary-button" onClick={()=>applyMaterialSuggestion(item)}>Usar referencia</button>
                 </div>)}
               </>}
-              <small>Los archivos pueden estar desactualizados. No se copia existencia, lote ni ubicación.</small>
+              <small>Precio unitario de referencia: {foundForm.reference_unit_price==null?'No disponible':formatNumber(foundForm.reference_unit_price)}. No se copia existencia, lote ni ubicación.</small>
             </>}
           </div>
-          <button className="primary-button" type="submit"><Plus size={16} /> Guardar código nuevo</button>
+          <button className="primary-button" type="submit" disabled={catalogBusy}><Plus size={16} /> Guardar código nuevo</button>
         </form>
       )}
 
