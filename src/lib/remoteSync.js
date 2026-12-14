@@ -352,7 +352,9 @@ async function performPendingSync(user) {
       message: `${conflicts.length ? 'Sincronización parcial: '+conflicts.length+' conflicto(s) conservado(s) en este dispositivo. Revisa '+conflicts.slice(0,5).map(row=>row.material_code+' ('+row.location+')').join(', ')+'. No se publicaron estados de las ubicaciones en conflicto. ' : ''}Envío procesado. Campañas recuperadas: ${imported}. Conteos: ${syncedGroups}, nuevos: ${syncedFound}, eliminados: ${deletedFound}, ubicaciones: ${syncedLocations}; estados diferidos por cambios o pendientes locales: ${deferredLocations}. ${reviewSync.ok ? reviewSync.message : `Revisión pendiente: ${reviewSync.message}`} Pendientes en el dispositivo: ${pending.total}.`
     };
   } catch (error) {
-    return { ok: false, message: error.message };
+    return { ok: false, message: /Reapertura requiere autorización/.test(error.message)
+      ? 'Hay una reapertura pendiente de una versión anterior. Entra al Centro de sincronización y usa Revisar reaperturas pendientes. No borres los datos locales.'
+      : error.message };
   }
 }
 

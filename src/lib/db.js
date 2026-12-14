@@ -1,5 +1,6 @@
 import { assertCountAssignment } from './groupScope.js';
 import {startAfterSavedCount,summarizeLocationProgress} from './counterProgress.js';
+import { mayConfirmLegacyReopen } from './legacyReopenRules.js';
 import { createAccountCacheBinding } from './accountCacheRules.js';
 import { validateQuickCount } from './quickCount.js';
 import { inspectBackup } from './backupInspection.js';
@@ -489,6 +490,17 @@ export async function currentLocationWrites(sent){
  const queue=await readPendingCountQueue();
  const pendingIds=new Set([...queue.groups,...queue.found,...queue.deletes].map(row=>row.location_id).filter(Boolean));
  return selectCurrentLocationWrites(sent,queue.locations,pendingIds);
+}
+
+// Replace only the exact pending state authorized by the server; preserve every count.
+export async function acknowledgeLegacyReopen(sent,remote) {
+ const db=await getDB();
+ const tx=db.transaction('locations','readwrite');
+ const current=await tx.store.get(sent.id);
+ if(!samePendingRow(current,sent)||!mayConfirmLegacyReopen(current,remote)){await tx.done;return false;}
+ await tx.store.put({...current,...remote,sync_status:'synced'});
+ await tx.done;
+ return true;
 }
 
 export async function listPendingLocations() {

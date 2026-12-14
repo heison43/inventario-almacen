@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useState } from 'react';
+import LegacyReopenRecovery from '../components/LegacyReopenRecovery.jsx';
 import PhotoEvidenceBackup from '../components/PhotoEvidenceBackup.jsx';
 import { Download, RefreshCw, HardDrive, ShieldCheck } from 'lucide-react';
 import { createOperationalBackup, getPendingInventorySummary, listGroupConflicts, listLocalGroupCountsForInspection, recoverMissingGroupCounts, listCountResolutionHistory } from '../lib/db.js';
@@ -149,6 +150,7 @@ export default function SyncCenterPage({ user, onSync, syncBusy, lastSync, onlin
     </div>
     <p><ShieldCheck size={16}/> Almacenamiento persistente: {storage}. No sustituye el respaldo.</p>
     {message && <div className="info-box" role="status">{message}</div>}
+    {user?.role==='admin'&&onlineMode&&<LegacyReopenRecovery user={user} network={network} syncBusy={syncBusy||recovering} onChanged={refresh}/>}
     {user?.role==='admin'&&<section className="found-form"><h3>Historial local de resolución</h3><button type="button" className="secondary-button" onClick={browseHistory}>{history?'Ocultar historial':'Consultar decisiones'}</button>{history&&<><p>{history.length} decisiones archivadas. No es una auditoría central.</p><div className="table-wrap"><table><thead><tr><th>Código</th><th>Fecha</th><th>Motivo</th><th>Cuenta</th></tr></thead><tbody>{history.slice(0,100).map(row=><tr key={row.id}><td>{row.material_code}</td><td>{new Date(row.resolved_at).toLocaleString('es-CO')}</td><td>{row.reason}</td><td>{row.resolved_by}</td></tr>)}</tbody></table></div><button type="button" className="secondary-button" disabled={!history.length} onClick={()=>{if(window.confirm('Exportar decisiones con información interna para uso autorizado?'))downloadJson({format:'inventario-almacen-local-resolution-history',version:1,rows:history},'historial-resolucion-local.json');}}>Exportar historial</button></>}</section>}
     {conflicts.length > 0 && <section className="found-form" aria-label="Conflictos de conteo">
       <h3>Conflictos de conteo ({conflicts.length})</h3>
