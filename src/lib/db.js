@@ -9,7 +9,7 @@ import { verifyRemoteResolution } from './conflictResolutionRules.js';
 import { samePendingRow, checkClosure, locationIsClosed, selectCurrentLocationWrites } from './countIntegrity.js';
 
 const DB_NAME = 'inventario-almacen-db';
-const DB_VERSION = 12;
+const DB_VERSION = 13;
 const env=import.meta.env||{};
 export const accountCacheEnabled=env.VITE_ENABLE_ACCOUNT_CACHE==='true'&&Boolean(env.VITE_SUPABASE_URL&&env.VITE_SUPABASE_ANON_KEY);
 let accountBinding=null;
@@ -34,6 +34,8 @@ function getOrCreateStore(db, transaction, name, options) {
 }
 
 function createBaseStores(db, transaction) {
+  const catalog=getOrCreateStore(db,transaction,'material_catalog',{keyPath:['material_code','unit']});
+  ensureIndex(catalog,'material_code','material_code');
   const campaigns = getOrCreateStore(db, transaction, 'campaigns', { keyPath: 'id' });
   ensureIndex(campaigns, 'status', 'status');
   ensureIndex(campaigns, 'created_at', 'created_at');
@@ -1452,3 +1454,6 @@ export async function confirmResolvedCountLocally(expected,remote,user,choice){
   await tx.done;
  }catch(error){try{tx.abort();}catch{}try{await tx.done;}catch{}throw error;}
 }
+
+export async function readMaterialCatalogLocal(code){const db=await getDB();return db.getAllFromIndex('material_catalog','material_code',String(code).trim());}
+export async function replaceMaterialCatalogLocal(rows){const db=await getDB();const tx=db.transaction('material_catalog','readwrite');await tx.store.clear();for(const row of rows)await tx.store.put(row);await tx.done;}
