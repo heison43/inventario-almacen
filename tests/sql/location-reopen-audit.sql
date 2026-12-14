@@ -51,15 +51,15 @@ select set_config('request.jwt.claim.sub','11111111-1111-4111-8111-111111111111'
 select set_config('request.jwt.claim.email','counter@example.invalid',true);
 update public.group_counts set physical_qty=6 where location_id='audit-l';
 update public.campaign_locations set status='finalizada',finished_at='2026-12-14 11:00:00+00' where id='audit-l';
-do $ begin
+do $$ begin
  if exists(select 1 from public.inventory_reopen_history where location_id='audit-l') then raise exception 'TEST: contador puede consultar auditoría'; end if;
-end $;
+end $$;
 select set_config('request.jwt.claim.sub','22222222-2222-4222-8222-222222222222',true);
 select set_config('request.jwt.claim.email','admin@example.invalid',true);
 select public.inventory_reopen_location('audit-l','2026-12-14 11:00:00+00','Revisión de material encontrado');
-do $ begin
+do $$ begin
  if (select count(*) from public.inventory_reopen_history where location_id='audit-l')<>2 then raise exception 'TEST: no se conservaron ambas reaperturas'; end if;
  if not exists(select 1 from public.group_counts where location_id='audit-l' and physical_qty=6) then raise exception 'TEST: no se conservó corrección'; end if;
-end $;
+end $$;
 reset role;
 rollback;
