@@ -61,6 +61,6 @@ export default function InventoryControlPage({onOpenReconciliation}){
    <div className="table-wrap"><table><thead><tr><th>Ubicación</th><th>Grupo</th><th>Conteo</th><th>Confirmados</th><th>Estado observado</th></tr></thead><tbody>{r.rows.map(row=><tr key={row.id}><td>{row.location}</td><td>{row.assigned_group||'Sin grupo'}</td><td>{row.counted}/{row.expected}</td><td>{row.confirmed}/{row.expected}</td><td>{!row.baseAvailable?'Sin base':row.reviewReady?'Candidata a revisión':row.closed?'Finalizada, revisar sincronización':row.status}</td></tr>)}</tbody></table></div>
   </details>)}
   {!visible.length&&!loading&&<p>No hay campañas activas con estos filtros.</p>}
-  <div className="info-box">Este tablero no certifica que otros dispositivos hayan enviado sus registros, ni autoriza liberar una zona en WMS. Verifica cada equipo y el servidor antes de desbloquear.</div>
+  <div className="info-box">Este tablero refleja los datos disponibles en este dispositivo. No garantiza que los demás equipos hayan sincronizado sus registros. Verifica la sincronización de cada equipo.</div>
  </section>;
 }

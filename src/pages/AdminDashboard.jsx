@@ -35,7 +35,7 @@ export default function AdminDashboard({ user, onOpenReconciliation }) {
   const [campaignName, setCampaignName] = useState('Inventario zona');
   const [warehouse, setWarehouse] = useState('Higabra');
   const [zone, setZone] = useState('');
-  const [filterByZone, setFilterByZone] = useState(true);
+  const [filterByZone, setFilterByZone] = useState(false);
   const [cutDate,setCutDate]=useState('');
   const [blindCount,setBlindCount]=useState(false);
   const [loading, setLoading] = useState(false);
@@ -131,7 +131,7 @@ export default function AdminDashboard({ user, onOpenReconciliation }) {
       }
       setMessage(`Campaña creada: ${formatNumber(result.locations.length)} ubicaciones y ${formatNumber(result.snapshotItems.length)} líneas consolidadas. Registros incluidos: ${formatNumber(result.includedRows)}; fuera del filtro de zona: ${formatNumber(result.excludedRows)}.${remoteMessage}`);
       setFileInfo(null);
-      setCutDate('');setBlindCount(false);
+      setCutDate('');setBlindCount(false);setFilterByZone(false);
       await refresh();
     } catch (error) {
       setMessage(`Error importando campaña: ${error.message}`);
@@ -300,13 +300,13 @@ export default function AdminDashboard({ user, onOpenReconciliation }) {
           </label>
           <label>
             Zona a contar
-            <input value={zone} onChange={(e) => setZone(e.target.value)} placeholder="Obligatorio. Ejemplo: 2H01H02" />
+            <input value={zone} onChange={(e) => {setZone(e.target.value);setFilterByZone(false);}} placeholder="Obligatorio. Ejemplo: 2H01H02" />
             <small>Zona normalizada: {normalizedZone || '—'}</small>
           </label>
         </div>
 
         <label className="inline-check">
-          <input type="checkbox" checked={filterByZone} onChange={(e) => setFilterByZone(e.target.checked)} />
+          <input type="checkbox" checked={filterByZone} disabled={loading} onChange={(e) => {if(!e.target.checked){setFilterByZone(false);return;}if(!normalizedZone){setMessage("Ingresa primero la zona que deseas filtrar.");return;}setFilterByZone(window.confirm(`¿Deseas habilitar el filtro de zona ${normalizedZone}?\n\nSolo se importarán las filas de esa zona. Las demás quedarán excluidas. Verifica que la zona corresponda al archivo seleccionado.`));}} />
           <span>Importar solo ubicaciones cuya zona calculada sea <strong>{normalizedZone || 'la zona indicada'}</strong></span>
         </label>
 
@@ -321,7 +321,7 @@ export default function AdminDashboard({ user, onOpenReconciliation }) {
         </label>
 
         {import.meta.env.VITE_ENABLE_BLIND_COUNT === 'true' && <label className="inline-check">
-          <input type="checkbox" checked={blindCount} onChange={e=>setBlindCount(e.target.checked)} disabled={loading}/>
+          <input type="checkbox" checked={blindCount} onChange={e=>setBlindCount(e.target.checked&&window.confirm("¿Deseas activar el conteo ciego para esta campaña?\n\nLos contadores no verán las cantidades del sistema ni las diferencias durante el conteo. Podrán registrar las cantidades físicas observadas. Los administradores conservarán su vista normal."))} disabled={loading}/>
           <span>Conteo ciego (opcional)<small className="admin-check-help">Oculta cantidades y diferencias en la pantalla de conteo para los contadores. No restringe el acceso a otros módulos ni a la base local.</small></span>
         </label>}
 

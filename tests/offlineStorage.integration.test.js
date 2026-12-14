@@ -1,7 +1,7 @@
 import 'fake-indexeddb/auto';
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {openOperationalDatabase,OPERATIONAL_STORES,saveCampaignBundleLocal,updateGroupCount,buildGroupCountId,readLocationCountBundle,finalizeLocationLocally,createOperationalBackup,getPendingInventorySummary,currentLocationWrites,updateLocation} from '../src/lib/db.js';
+import {openOperationalDatabase,OPERATIONAL_STORES,saveCampaignBundleLocal,updateGroupCount,buildGroupCountId,readLocationCountBundle,finalizeLocationLocally,createOperationalBackup,getPendingInventorySummary,currentLocationWrites,updateLocation,createDiscoveredLocation,saveFoundItem} from '../src/lib/db.js';
 import {createAccountCacheBinding} from '../src/lib/accountCacheRules.js';
 
 const profile={id:'12345678-1234-1234-1234-123456789abc',email:'general@example.com',role:'contador',active:true};
@@ -61,4 +61,17 @@ test('conteo local: cero explícito, cierre, grupo y respaldo',async()=>{
  const backup=await createOperationalBackup();
  assert.equal(backup.stores.group_counts.find(row=>row.id===group.id).physical_qty,0);
  assert.ok((await getPendingInventorySummary()).total>0);
+});
+
+test('ubicaciones encontradas separadas por almacén; los materiales heredan su ubicación',async()=>{
+ const campaign={id:'c-discovered',status:'activa',name:'Prueba',warehouse:'Higabra',zone:'2H01H07'};
+ const args={campaign,location:'2H01H0703',assignedGroup:'grupo1',userEmail:profile.email};
+ assert.equal((await createDiscoveredLocation(args)).ok,false);
+ const a=await createDiscoveredLocation({...args,warehouse:'Higabra'});
+ const b=await createDiscoveredLocation({...args,warehouse:'Platanal'});
+ assert.equal(a.ok,true);assert.equal(b.ok,true);assert.notEqual(a.location.id,b.location.id);
+ assert.equal((await createDiscoveredLocation({...args,warehouse:'platanal'})).location.id,b.location.id);
+ assert.equal((await createDiscoveredLocation({...args,warehouse:'Platanal',location:'2H01H0601'})).ok,false);
+ const found=await saveFoundItem({location_id:b.location.id,campaign_id:campaign.id,warehouse:'Higabra',zone:'2H01H07',location:'2H01H0703',material_code:'001',unit:'EA',physical_qty:3},{user:profile,group:'grupo1'});
+ assert.equal(found.warehouse,'Platanal');assert.equal(found.system_qty,0);
 });

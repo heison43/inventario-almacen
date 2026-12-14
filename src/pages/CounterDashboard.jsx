@@ -36,6 +36,8 @@ export default function CounterDashboard({ user, onOpenCount, offlineResumed=fal
   const [locationQuery,setLocationQuery]=useState('');
   const [manualFormCampaignId, setManualFormCampaignId] = useState('');
   const [manualLocationValue, setManualLocationValue] = useState('');
+  const [manualWarehouse,setManualWarehouse]=useState('');
+  const [manualBusy,setManualBusy]=useState(false);
   const [manualGroupValue, setManualGroupValue] = useState(savedFilters.selectedGroup && savedFilters.selectedGroup !== 'todos' ? savedFilters.selectedGroup : '');
 
   const isAdmin = user?.role === 'admin';
@@ -97,9 +99,14 @@ export default function CounterDashboard({ user, onOpenCount, offlineResumed=fal
     const selectedManualGroup = isAdmin?(manualGroupValue || (selectedGroup !== 'todos' ? selectedGroup : '')):selectedGroup;
     if(!isAdmin&&(!validCountingGroup(selectedGroup)||!campaign.locations.some(row=>canCountLocation(row,user,selectedGroup)))){setMessage('Selecciona una campaña asignada a tu grupo.');return;}
     const assignedEmail = isAdmin && selectedUser !== 'todos' ? selectedUser : (user?.email || '');
+    if(manualBusy)return;
+    if(!manualWarehouse.trim()){setMessage('Selecciona el almacén lógico de la ubicación encontrada.');return;}
+    setManualBusy(true);
+    try{
     const result = await createDiscoveredLocation({
       campaign,
       location: manualLocationValue,
+      warehouse: manualWarehouse,
       assignedGroup: selectedManualGroup,
       userEmail: assignedEmail
     });
@@ -107,12 +114,13 @@ export default function CounterDashboard({ user, onOpenCount, offlineResumed=fal
     setMessage(result.message || (result.ok ? 'Ubicación encontrada agregada.' : 'No se pudo agregar la ubicación.'));
     if (!result.ok) return;
 
-    setManualLocationValue('');
+    setManualLocationValue('');setManualWarehouse('');
     setManualFormCampaignId('');
     if (selectedManualGroup && selectedManualGroup !== selectedGroup) {
       setSelectedGroup(selectedManualGroup);
     }
     await refresh({ remote: false });
+    }catch(error){setMessage('No se creó la ubicación: '+error.message);}finally{setManualBusy(false);}
   }
 
   const groupOptions = useMemo(() => GROUPS, []);
@@ -186,6 +194,7 @@ export default function CounterDashboard({ user, onOpenCount, offlineResumed=fal
                       type="button"
                       onClick={() => {
                         setManualFormCampaignId((current) => current === campaign.id ? '' : campaign.id);
+                         setManualWarehouse('');setManualLocationValue('');
                         setManualGroupValue(selectedGroup !== 'todos' ? selectedGroup : (manualGroupValue || ''));
                       }}
                     >
@@ -208,14 +217,20 @@ export default function CounterDashboard({ user, onOpenCount, offlineResumed=fal
                         />
                       </label>
                       <label>
-                        Grupo
-                        <select value={isAdmin?manualGroupValue:selectedGroup} disabled={!isAdmin} onChange={(e) => setManualGroupValue(e.target.value)}>
+                         Almacén lógico *
+                         <input list="found-warehouse-options" value={manualWarehouse} onChange={e=>setManualWarehouse(e.target.value)} placeholder="Selecciona o escribe el almacén exacto" />
+                         <datalist id="found-warehouse-options">{[...new Set([...campaigns.flatMap(c=>[c.warehouse,...c.locations.map(l=>l.warehouse)]),'Higabra','Platanal'].filter(Boolean))].sort().map(name=><option key={name} value={name}/>)}</datalist>
+                         <small>Los materiales nuevos de esta ubicación quedarán en este almacén.</small>
+                       </label>
+                       <label>
+                         Grupo
+                         <select value={isAdmin?manualGroupValue:selectedGroup} disabled={!isAdmin} onChange={(e) => setManualGroupValue(e.target.value)}>
                           <option value="">Sin grupo</option>
                           {groupOptions.map((group) => <option key={group} value={group}>{group.replace('grupo','Grupo ')}</option>)}
                         </select>
                       </label>
                       <div className="button-row">
-                        <button className="primary-button" type="button" onClick={() => addDiscoveredLocation(campaign)}><Plus size={16} /> Crear ubicación</button>
+                        <button className="primary-button" type="button" disabled={manualBusy||!manualWarehouse.trim()} onClick={() => addDiscoveredLocation(campaign)}><Plus size={16} /> Crear ubicación</button>
                         <button className="secondary-button" type="button" onClick={() => setManualFormCampaignId('')}><X size={16} /> Cancelar</button>
                       </div>
                     </div>
@@ -226,7 +241,7 @@ export default function CounterDashboard({ user, onOpenCount, offlineResumed=fal
             const p=location.progress,status=p.displayStatus;
             return <article key={location.id} className={'counter-location-card state-'+status}>
               <div className="counter-card-head"><div className="counter-location-name"><MapPin size={18}/><strong>{location.location}</strong></div><span className={'status-pill '+status}>{statusLabel(status)}</span></div>
-              <small>{location.assigned_group?.replace('grupo','Grupo ')||'Sin grupo'}</small>
+              <small>{location.warehouse} · {location.assigned_group?.replace('grupo','Grupo ')||'Sin grupo'}</small>
               <div className="counter-card-head"><small>Materiales de base</small><strong>{p.baseAvailable?p.counted+' / '+p.total:'Sin base'}</strong></div><Progress value={p.counted} total={p.total}/>
               <div className="counter-card-head counter-location-notes"><span className={'sync-pill '+(location.syncState.synced?'synced':'pending')}>{location.syncState.synced?'Sincronizada':'Sin confirmar'}</span><small>{p.found?p.found+' nuevos · ':''}{p.issues} novedades</small></div>
               <button type="button" className={status==='finalizada'?'secondary-button':'primary-button'} onClick={()=>onOpenCount(campaign.id,location.id,selectedGroup)}>{status==='finalizada'?'Ver detalle':status==='en_conteo'?'Continuar conteo':'Iniciar conteo'} <ChevronRight size={16}/></button>

@@ -372,11 +372,13 @@ export async function updateLocationsBulk(updates = []) {
 }
 
 
-export async function createDiscoveredLocation({ campaign, location, assignedGroup = '', userEmail = '' }) {
+export async function createDiscoveredLocation({ campaign, location, warehouse, assignedGroup = '', userEmail = '' }) {
   const cleanLocation = String(location || '').trim().toUpperCase();
   if (!campaign?.id) return { ok: false, message: 'No se recibió campaña válida.' };
   if (!cleanLocation) return { ok: false, message: 'Debes ingresar la ubicación encontrada.' };
 
+  const requestedWarehouse=String(warehouse||'').trim();
+  if(!requestedWarehouse)return {ok:false,message:'Debes seleccionar el almacén lógico de la ubicación encontrada.'};
   const campaignZone = String(campaign.zone || '').trim().toUpperCase();
   const derivedZone = deriveZoneFromLocation(cleanLocation, campaignZone);
   if (campaignZone && derivedZone !== campaignZone) {
@@ -386,22 +388,25 @@ export async function createDiscoveredLocation({ campaign, location, assignedGro
     };
   }
 
-  const existingLocations = await listLocations(campaign.id);
-  const existing = existingLocations.find((row) => String(row.location || '').trim().toUpperCase() === cleanLocation);
+  const db=await getDB();
+  const tx=db.transaction(['locations'],'readwrite');
+  const existingLocations=await tx.store.index('campaign_id').getAll(campaign.id);
+  const normalizedWarehouse=existingLocations.find(row=>String(row.warehouse||'').trim().toLowerCase()===requestedWarehouse.toLowerCase())?.warehouse||requestedWarehouse;
+  const existing = existingLocations.find(row=>String(row.location||'').trim().toUpperCase()===cleanLocation&&String(row.warehouse||'').trim().toLowerCase()===normalizedWarehouse.toLowerCase()&&row.zone===derivedZone);
   if (existing) {
-    return { ok: true, existing: true, location: existing, message: `La ubicación ${cleanLocation} ya existe en esta campaña.` };
+    await tx.done;
+    return { ok: true, existing: true, location: existing, message: `La ubicación ${cleanLocation} ya existe en ${normalizedWarehouse}.` };
   }
 
-  const warehouse = String(campaign.warehouse || '').trim();
   const now = new Date().toISOString();
-  const safeLocationId = `loc_found_${campaign.id}_${cleanLocation}`.replace(/[^A-Za-z0-9_-]+/g, '_').slice(0, 180);
+  const safeLocationId = 'loc_found_'+encodeURIComponent(JSON.stringify([campaign.id,normalizedWarehouse,derivedZone,cleanLocation]));
   const record = {
     id: safeLocationId,
     campaign_id: campaign.id,
-    warehouse,
+    warehouse:normalizedWarehouse,
     zone: derivedZone,
     location: cleanLocation,
-    location_key: [campaign.id, warehouse, derivedZone, cleanLocation].join('::'),
+    location_key: [campaign.id, normalizedWarehouse, derivedZone, cleanLocation].join('::'),
     assigned_to: String(userEmail || '').trim().toLowerCase() || null,
     assigned_group: assignedGroup && assignedGroup !== 'todos' ? assignedGroup : null,
     status: 'pendiente',
@@ -412,8 +417,8 @@ export async function createDiscoveredLocation({ campaign, location, assignedGro
     sync_status: 'pending'
   };
 
-  await saveLocations([record]);
-  return { ok: true, existing: false, location: record, message: `Ubicación encontrada ${cleanLocation} agregada. Ingresa a la tarjeta y agrega los códigos físicos.` };
+  await tx.store.add(record);await tx.done;
+  return { ok: true, existing: false, location: record, message: `Ubicación encontrada ${cleanLocation} agregada en ${normalizedWarehouse}. Ingresa a la tarjeta y agrega los códigos físicos.` };
 }
 
 // Cierre local atómico: valida el estado persistido, no las filas de la pantalla.
@@ -781,6 +786,7 @@ export async function saveFoundItem(item, scope=null) {
   const record = {
     id: item.id || uid('found'),
     ...item,
+    campaign_id:location.campaign_id,warehouse:location.warehouse,zone:location.zone,location:location.location,
     system_qty: 0,
     material_condition: item.material_condition || 'buen_estado',
     condition_qty: item.condition_qty ?? 0,
