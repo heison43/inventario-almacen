@@ -1,11 +1,12 @@
 import MaterialCatalogPanel from '../components/MaterialCatalogPanel.jsx';
 import { FileSpreadsheet, RefreshCw, Trash2, UsersRound } from 'lucide-react';
 import { useEffect, useMemo, useState } from 'react';
-import { listAppUsers, listCampaigns, listLocations, reopenLocationLocally, updateLocation, updateLocationsBulk } from '../lib/db.js';
+import { listAppUsers, listCampaigns, listLocations, getLocation, readPendingCountQueue, saveLocations, updateLocation, updateLocationsBulk } from '../lib/db.js';
 import { autoDetectMapping, createCampaignFromRows, parseInventoryFile, REQUIRED_FIELDS } from '../lib/importInventory.js';
 import { deriveZoneFromLocation, formatNumber, statusLabel } from '../lib/utils.js';
 import { parseCutDate } from '../lib/zonePreparation.js';
-import { isSupabaseConfigured } from '../lib/supabaseClient.js';
+import { isSupabaseConfigured, supabase } from '../lib/supabaseClient.js';
+import ReopenHistoryPanel from '../components/ReopenHistoryPanel.jsx';
 import { deleteCampaignEverywhere, pullFromSupabase, pushCampaignBundle, syncPendingChanges } from '../lib/remoteSync.js';
 
 const GROUPS = Array.from({ length: 20 }, (_, index) => `grupo${index + 1}`);
@@ -44,6 +45,11 @@ export default function AdminDashboard({ user, onOpenReconciliation }) {
   const [syncingRemote, setSyncingRemote] = useState(false);
   const [bulkAssignments, setBulkAssignments] = useState({});
   const [savingBulkId, setSavingBulkId] = useState('');
+  const [reopenTarget,setReopenTarget]=useState(null);
+  const [reopenReason,setReopenReason]=useState('');
+  const [reopenBusy,setReopenBusy]=useState(false);
+  const [reopenError,setReopenError]=useState('');
+  const [reopenRevision,setReopenRevision]=useState({});
 
   useEffect(() => {
     // Mostrar campañas ya guardadas de inmediato; App actualiza Supabase al fondo.
@@ -159,13 +165,49 @@ export default function AdminDashboard({ user, onOpenReconciliation }) {
     }));
   }
 
-  async function reopenLocation(location) {
-    if (!window.confirm('¿Reabrir ' + location.location + '? Se habilitará nuevamente la edición de sus conteos. Sincroniza y coordina la corrección con el equipo asignado.')) return;
+  function beginReopen(location) {
+    setReopenTarget(location); setReopenReason(''); setReopenError('');
+  }
+
+  async function confirmReopen(event) {
+    event.preventDefault();
+    if (reopenBusy || !reopenTarget) return;
+    const target = reopenTarget;
+    const reason = reopenReason.trim();
+    if (reason.length < 5 || reason.length > 500) { setReopenError('Escribe un motivo de 5 a 500 caracteres.'); return; }
+    if (!supabase || !navigator.onLine || user?.role !== 'admin') { setReopenError('La reapertura requiere conexión y una cuenta administrativa activa.'); return; }
+    setReopenBusy(true); setReopenError('');
+    let confirmed = false;
     try {
-      const updated = await reopenLocationLocally(location.id, user);
-      updateCampaignLocationState(location.id, updated);
-      setMessage('Ubicación reabierta localmente. Sincroniza y coordina con el equipo antes de continuar.');
-    } catch (error) { setMessage(error.message); }
+      const current = await getLocation(target.id);
+      const queue = await readPendingCountQueue();
+      if (!current || current.status !== 'finalizada' || !current.finished_at || current.finished_at !== target.finished_at ||
+          current.sync_status === 'pending' || queue.locations.some(row => row.id === target.id) ||
+          [...queue.groups,...queue.found,...queue.deletes].some(row => row.location_id === target.id))
+        throw Error('Sincroniza primero los cambios pendientes de esta ubicación y vuelve a intentarlo.');
+      const {data,error} = await supabase.rpc('inventory_reopen_location',{
+        p_location_id:target.id,p_expected_finished_at:current.finished_at,p_reason:reason
+      });
+      if (error) throw error;
+      const updated = Array.isArray(data) ? data[0] : data;
+      if (updated?.id !== target.id || updated.status !== 'en_conteo') throw Error('El servidor no confirmó la reapertura. Actualiza antes de reintentar.');
+      confirmed = true;
+      setReopenRevision(old=>({...old,[target.campaign_id]:(old[target.campaign_id]||0)+1}));
+      await saveLocations([{...updated,sync_status:'synced'}],{preservePending:true});
+      const local = await getLocation(target.id);
+      if(local?.status==='en_conteo' && local.sync_status!=='pending') {
+        updateCampaignLocationState(target.id,local);
+        setMessage('Reapertura confirmada y registrada en el servidor. El contador debe sincronizar antes de corregir.');
+      } else {
+        setMessage('Reapertura registrada en el servidor. Hay cambios locales; revisa y sincroniza antes de continuar.');
+      }
+      setReopenTarget(null); setReopenReason('');
+    } catch (error) {
+      if (confirmed) {
+        setReopenTarget(null); setReopenReason('');
+        setMessage('Reapertura registrada en el servidor, pero no se actualizó la copia local. Pulsa Actualizar. '+error.message);
+      } else setReopenError(error.message || 'No se pudo confirmar la reapertura.');
+    } finally { setReopenBusy(false); }
   }
 
   async function assignLocation(locationId, changes) {
@@ -400,8 +442,23 @@ export default function AdminDashboard({ user, onOpenReconciliation }) {
                 <span><strong>{new Date(campaign.cut_date || campaign.created_at).toLocaleString('es-CO',{timeZone:'America/Bogota'})}</strong> fecha de corte</span>
               </div>
 
+              <ReopenHistoryPanel campaignId={campaign.id} revision={reopenRevision[campaign.id]||0}/>
               <details className="assignment-panel">
                 <summary><UsersRound size={16} aria-hidden="true" /> <span>Asignación de ubicaciones por contador y grupo</span></summary>
+
+                {reopenTarget?.campaign_id===campaign.id && <form className="bulk-assignment-card" onSubmit={confirmReopen}>
+                  <h4>Autorizar reapertura de ubicación</h4>
+                  <p><strong>{reopenTarget.location}</strong> · {reopenTarget.warehouse} · {reopenTarget.assigned_group||'Sin grupo'}</p>
+                  <p className="muted-text">Los conteos existentes se conservarán. El servidor registrará tu identidad, la fecha, la hora y el motivo. Coordina con el grupo y confirma que sus dispositivos no tengan envíos pendientes.</p>
+                  <label>Motivo de reapertura (obligatorio)
+                    <textarea autoFocus required minLength={5} maxLength={500} rows={3} value={reopenReason} disabled={reopenBusy} onChange={e=>setReopenReason(e.target.value)} placeholder="Ej.: Error de digitación en la cantidad física"/>
+                  </label>
+                  {reopenError && <div className="info-box" role="alert">{reopenError}</div>}
+                  <div className="button-row">
+                    <button type="submit" className="primary-button" disabled={reopenBusy||reopenReason.trim().length<5}>{reopenBusy?'Autorizando...':'Confirmar reapertura'}</button>
+                    <button type="button" className="secondary-button" disabled={reopenBusy} onClick={()=>{setReopenTarget(null);setReopenReason('');setReopenError('');}}>Cancelar</button>
+                  </div>
+                </form>}
 
                 <div className="bulk-assignment-card">
                   <div>
@@ -480,7 +537,7 @@ export default function AdminDashboard({ user, onOpenReconciliation }) {
                       {campaign.locations.map((location) => (
                         <tr role="row" key={location.id}>
                           <td role="cell" className="assignment-location"><strong>{location.location}</strong></td>
-                          <td role="cell" className="assignment-status"><div className="assignment-status-actions"><span className={`status-pill ${location.status}`}>{statusLabel(location.status)}</span>{location.status === "finalizada" && <button type="button" className="secondary-button" aria-label={`Reabrir ${location.location}`} onClick={() => reopenLocation(location)}>Reabrir</button>}</div></td>
+                          <td role="cell" className="assignment-status"><div className="assignment-status-actions"><span className={`status-pill ${location.status}`}>{statusLabel(location.status)}</span>{location.status === "finalizada" && <button type="button" className="secondary-button" aria-label={`Reabrir ${location.location}`} disabled={reopenBusy} onClick={() => beginReopen(location)}>Reabrir</button>}</div></td>
                           <td role="cell" className="assignment-group">
                             <label><span className="assignment-field-caption">Grupo</span><select aria-label={`Grupo de ${location.location}`} value={location.assigned_group || ''} onChange={(e) => assignLocation(location.id, { assigned_group: e.target.value || null })}>
                               <option value="">Sin grupo</option>
