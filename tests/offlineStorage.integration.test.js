@@ -2,6 +2,7 @@ import 'fake-indexeddb/auto';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {openOperationalDatabase,OPERATIONAL_STORES,saveCampaignBundleLocal,updateGroupCount,buildGroupCountId,readLocationCountBundle,finalizeLocationLocally,createOperationalBackup,getPendingInventorySummary,currentLocationWrites,updateLocation,createDiscoveredLocation,saveFoundItem,readMaterialCatalogLocal,replaceMaterialCatalogLocal} from '../src/lib/db.js';
+import {applyVerifiedSnapshotLocations,listSnapshotByLocation} from '../src/lib/db.js';
 import {createAccountCacheBinding} from '../src/lib/accountCacheRules.js';
 
 const profile={id:'12345678-1234-1234-1234-123456789abc',email:'general@example.com',role:'contador',active:true};
@@ -96,4 +97,18 @@ test('la versión 13 reabre la base del catálogo y conserva los registros pendi
  assert.equal((await second.get('group_counts','version13-count')).physical_qty,7);
  assert.equal((await second.get('material_catalog',['0001','EA'])).material_name,'Disco');
  second.close();
+});
+
+test('reconciliación de base verificada elimina solo filas sincronizadas y conserva importaciones pendientes',async()=>{
+ const campaign={id:'manifest-cache',name:'Prueba manifiesto',status:'activa',warehouse:'H',zone:'Z',sync_status:'synced'};
+ const location={id:'manifest-l',campaign_id:campaign.id,warehouse:'H',zone:'Z',location:'L',location_key:'manifest-cache-L',status:'pendiente',sync_status:'synced'};
+ const pendingLocation={...location,id:'manifest-p',location:'P',location_key:'manifest-cache-P'};
+ const base={id:'manifest-s',campaign_id:campaign.id,location_id:location.id,warehouse:'H',zone:'Z',location:'L',material_code:'001',unit:'EA',batch:'B',system_qty:5,sync_status:'synced'};
+ const pending={...base,id:'manifest-sp',location_id:pendingLocation.id,location:'P',sync_status:'pending'};
+ await saveCampaignBundleLocal({campaign,locations:[location,pendingLocation],snapshotItems:[base,pending]});
+ const report=await applyVerifiedSnapshotLocations(new Map([[location.id,[]],[pendingLocation.id,[]]]));
+ assert.equal(report.removed,1);
+ assert.equal(report.deferred,1);
+ assert.equal((await listSnapshotByLocation(location.id)).length,0);
+ assert.equal((await listSnapshotByLocation(pendingLocation.id))[0].system_qty,5);
 });

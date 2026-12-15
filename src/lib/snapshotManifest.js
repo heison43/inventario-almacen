@@ -53,6 +53,7 @@ export async function planSnapshotDownload(ids,localRows,manifest,{full=false,cr
 }
 export async function verifySnapshotDownload(ids,rows,manifest,cryptoApi=globalThis.crypto){
  const byId=groupSnapshot(rows),scope=new Set(ids);
+ for(const id of ids)if(!byId.has(id))byId.set(id,[]);
  for(const id of byId.keys())if(!scope.has(id))throw Error('Base recibida fuera de alcance.');
  for(const id of ids){
   const expected=manifest[id],received=byId.get(id)||[];

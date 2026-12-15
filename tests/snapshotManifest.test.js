@@ -23,5 +23,5 @@ test('no descarga base completa que ya coincide; detecta cantidades modificadas 
 test('detecta una base retirada y verifica ubicación vacía',async()=>{
  const manifest={l:{count:0,digest:await snapshotDigest([],webcrypto)}};
  assert.deepEqual(await planSnapshotDownload(['l'],[row],manifest,{cryptoApi:webcrypto}),['l']);
- assert.deepEqual((await verifySnapshotDownload(['l'],[],manifest,webcrypto)).get('l')||[],[]);
+ assert.deepEqual((await verifySnapshotDownload(['l'],[],manifest,webcrypto)).get('l'),[]);
 });
