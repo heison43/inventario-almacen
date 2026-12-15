@@ -460,7 +460,22 @@ function serializePull(task){
 
 async function downloadSnapshotIncrementally(ids,full){
  if(!ids.length)return {downloaded:0,reused:0,deferred:0,removed:0,mode:'incremental'};
- const {data:manifest,error}=await supabase.rpc('inventory_snapshot_manifest',{p_location_ids:ids});
+ // Keep each RPC below the authenticated role's statement timeout. Limit
+ // concurrent calls rather than saturating the shared database connection pool.
+ const chunks=chunkRows(ids,120);
+ const manifest=Object.create(null);
+ let error=null;
+ for(const batch of chunkRows(chunks,3)){
+  const results=await Promise.allSettled(batch.map(p_location_ids=>supabase.rpc('inventory_snapshot_manifest',{p_location_ids})));
+  for(const result of results){
+   if(result.status==='rejected'){error=result.reason;break;}
+   const response=result.value;
+   if(response.error){error=response.error;break;}
+   if(!response.data||typeof response.data!=='object'||Array.isArray(response.data))throw Error('El servidor no entregó un manifiesto válido.');
+   Object.assign(manifest,response.data);
+  }
+  if(error)break;
+ }
  // Deployment rollback / older server: retain the previous full-download path.
  if(error&&(error.code==='PGRST202'||error.code==='42883')){
   const snapshot=await selectAllByLocationIds('inventory_snapshot',ids);
@@ -468,7 +483,6 @@ async function downloadSnapshotIncrementally(ids,full){
   return {downloaded:snapshot.length,reused:0,deferred:0,removed:0,mode:'compatibilidad'};
  }
  if(error)throw Error('Verificación de base: '+error.message);
- if(!manifest||typeof manifest!=='object'||Array.isArray(manifest))throw Error('El servidor no entregó un manifiesto válido.');
  const local=full?[]:await readSnapshotForManifest();
  const changed=await planSnapshotDownload(ids,local,manifest,{full});
  const snapshot=await selectAllByLocationIds('inventory_snapshot',changed);
