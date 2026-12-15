@@ -15,6 +15,8 @@ import {
   saveLocations,
   pruneSyncedFoundItemsMissingFromRemote,
   saveSnapshotItems,
+  readSnapshotForManifest,
+  applyVerifiedSnapshotLocations,
   deleteLocalCampaignCascade,
   getLocalCampaignWork,
   getPendingInventorySummary
@@ -24,6 +26,7 @@ import { syncReviewPendingChanges } from './reviewService.js';
 import { decideDeviceCountWrite, sameCountPayload } from './countConflict.js';
 import {countDeviceId} from './countDevice.js';
 import { equivalentImportRow,importRowDifferences,isInitialImportLocation,validateImportRelations,validateInitialImportBundle,classifyRecoveredLocation,readImportRowsByIdentity } from './importRetryRules.js';
+import { planSnapshotDownload, verifySnapshotDownload } from './snapshotManifest.js';
 import { planCounterLocationWrite } from './locationWriteRules.js';
 
 const PAGE_SIZE = 1000;
@@ -445,7 +448,42 @@ async function saveRemoteBundle({ profiles, authorizedUsers, campaigns, location
   return 0;
 }
 
-export async function pullFromSupabase(user = null) {
+// Serialize downloads from dashboard, startup and manual sync.
+let pullTail=Promise.resolve();
+function serializePull(task){
+ const run=()=>globalThis.navigator?.locks
+   ?globalThis.navigator.locks.request('inventario-almacen-pull',task):task();
+ const next=pullTail.then(run,run);
+ pullTail=next.catch(()=>{});
+ return next;
+}
+
+async function downloadSnapshotIncrementally(ids,full){
+ if(!ids.length)return {downloaded:0,reused:0,deferred:0,removed:0,mode:'incremental'};
+ const {data:manifest,error}=await supabase.rpc('inventory_snapshot_manifest',{p_location_ids:ids});
+ // Deployment rollback / older server: retain the previous full-download path.
+ if(error&&(error.code==='PGRST202'||error.code==='42883')){
+  const snapshot=await selectAllByLocationIds('inventory_snapshot',ids);
+  await saveSnapshotItems(snapshot.map(row=>({...row,sync_status:'synced'})),{preservePending:true});
+  return {downloaded:snapshot.length,reused:0,deferred:0,removed:0,mode:'compatibilidad'};
+ }
+ if(error)throw Error('Verificación de base: '+error.message);
+ if(!manifest||typeof manifest!=='object'||Array.isArray(manifest))throw Error('El servidor no entregó un manifiesto válido.');
+ const local=full?[]:await readSnapshotForManifest();
+ const changed=await planSnapshotDownload(ids,local,manifest,{full});
+ const snapshot=await selectAllByLocationIds('inventory_snapshot',changed);
+ const verified=await verifySnapshotDownload(changed,snapshot,manifest);
+ const applied=await applyVerifiedSnapshotLocations(verified);
+ const selected=new Set(changed);
+ const reused=ids.reduce((total,id)=>total+(selected.has(id)?0:manifest[id].count),0);
+ return {downloaded:snapshot.length,reused,...applied,mode:full?'completa':'incremental'};
+}
+
+export function pullFromSupabase(user=null,options={}){
+ return serializePull(()=>performPull(user,options));
+}
+
+async function performPull(user = null,{full=false}={}) {
   if (!isSupabaseConfigured) return { ok: false, message: 'Supabase no está configurado.' };
 
   try {
@@ -463,8 +501,8 @@ export async function pullFromSupabase(user = null) {
     const scopedLocations = allowedLocationsForUser(locations, user);
     const scopedLocationIds = scopedLocations.map((location) => location.id);
 
-    const [snapshot, groupCounts, foundItems] = await Promise.all([
-      selectAllByLocationIds('inventory_snapshot', scopedLocationIds),
+    const [base, groupCounts, foundItems] = await Promise.all([
+      downloadSnapshotIncrementally(scopedLocationIds,full),
       selectAllByLocationIds('group_counts', scopedLocationIds),
       selectAllByLocationIds('found_items', scopedLocationIds)
     ]);
@@ -474,7 +512,6 @@ export async function pullFromSupabase(user = null) {
       authorizedUsers,
       campaigns,
       locations,
-      snapshot,
       groupCounts,
       foundItems,
       pendingDeletes,
@@ -482,15 +519,17 @@ export async function pullFromSupabase(user = null) {
     });
 
     return {
-      ok: true,
-      message: `Datos actualizados desde Supabase. Campañas: ${campaigns.length}, ubicaciones: ${locations.length}, base descargada: ${snapshot.length}, conteos remotos: ${groupCounts.length}, nuevos limpiados: ${prunedFoundItems}.`
+      ok: base.deferred===0,
+      message: `Datos actualizados (${base.mode}). Campañas: ${campaigns.length}, ubicaciones: ${locations.length}, base descargada: ${base.downloaded}, base local verificada: ${base.reused}, conteos remotos: ${groupCounts.length}, nuevos limpiados: ${prunedFoundItems}.${base.deferred?' Base diferida por importaciones pendientes: '+base.deferred+' ubicaciones.':''}`
     };
   } catch (error) {
     return { ok: false, message: error.message };
   }
 }
 
-export async function pullLocationFromSupabase(locationId) {
+export function pullLocationFromSupabase(locationId){return serializePull(()=>performLocationPull(locationId));}
+
+async function performLocationPull(locationId) {
   if (!isSupabaseConfigured || !locationId) return { ok: false, message: 'Supabase no está configurado.' };
 
   try {

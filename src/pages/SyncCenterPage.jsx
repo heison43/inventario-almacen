@@ -17,7 +17,7 @@ const LABELS = {
   review_recounts: 'Reconteos', review_recount_lines: 'Detalle de reconteos'
 };
 
-export default function SyncCenterPage({ user, onSync, syncBusy, lastSync, onlineMode, offlineResumed=false,onReviewConflict }) {
+export default function SyncCenterPage({ user, onSync, onFullSync, syncBusy, lastSync, onlineMode, offlineResumed=false,onReviewConflict }) {
   const [summary, setSummary] = useState(null);
   const [conflicts, setConflicts] = useState([]);
 
@@ -145,9 +145,11 @@ export default function SyncCenterPage({ user, onSync, syncBusy, lastSync, onlin
     <p>Un total de cero solo confirma que no hay cambios pendientes identificados en este navegador. No certifica que todos los equipos hayan terminado.</p>
     <div className="button-row sync-center-actions" style={{flexWrap:'wrap'}}>
       <button className="primary-button" type="button" onClick={onSync} disabled={syncBusy || recovering || !network || !onlineMode}><RefreshCw size={16}/> {syncBusy ? 'Sincronizando...' : 'Sincronizar ahora'}</button>
+      <button className="secondary-button" type="button" disabled={syncBusy||recovering||!network||!onlineMode} onClick={()=>{if(window.confirm('¿Verificar y descargar toda la base disponible? Puede tardar varios minutos. Se conservarán los datos pendientes.'))onFullSync?.();}}>Sincronización completa</button>
       <button className="secondary-button" type="button" onClick={backup} disabled={exporting}><Download size={16}/> {exporting ? 'Generando...' : 'Respaldo de emergencia JSON'}</button>
       <button className="secondary-button" type="button" onClick={persist}><HardDrive size={16}/> Proteger almacenamiento local</button>
     </div>
+    <p>La sincronización habitual verifica la base local y descarga solo ubicaciones con base nueva o modificada. La completa es para soporte o verificación excepcional.</p>
     <p><ShieldCheck size={16}/> Almacenamiento persistente: {storage}. No sustituye el respaldo.</p>
     {message && <div className="info-box" role="status">{message}</div>}
     {user?.role==='admin'&&onlineMode&&<LegacyReopenRecovery user={user} network={network} syncBusy={syncBusy||recovering} onChanged={refresh}/>}

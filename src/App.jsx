@@ -167,13 +167,13 @@ export default function App() {
     setLastSync(null);
   }
 
-  async function handleSync() {
+  async function handleSync(full = false) {
     if (!user || syncLock.current || !isSupabaseConfigured || sessionBlockedRef.current) return;
     if (countNavigationGuard.current?.hasDraft()) { setSyncMessage('Guarda o descarta el borrador de conteo rápido antes de sincronizar.'); return; }
     if (!navigator.onLine) { setSyncMessage('Sin red. Los cambios permanecen en el dispositivo.'); return; }
     syncLock.current = true;
     setSyncBusy(true);
-    setSyncMessage('Sincronizando...');
+    setSyncMessage(full===true?'Sincronización completa en curso...':'Sincronizando cambios...');
     try {
       // Revalidar la cuenta antes de enviar; no confiar en un perfil local antiguo.
       const profile = await getCurrentProfile();
@@ -189,7 +189,7 @@ export default function App() {
       setOfflineResumed(false);
       const pushed = await syncPendingChanges(profile);
       if(sessionBlockedRef.current)throw Error('La sesión cambió durante el envío. Revisa pendientes después de volver a ingresar.');
-      const pulled = pushed.ok ? await pullFromSupabase(profile) : null;
+      const pulled = pushed.ok ? await pullFromSupabase(profile,{full:full===true}) : null;
       let photoMessage='';
       if(pushed.ok&&pushed.conflictCount&&photoRemoteEnabled)photoMessage='Envío automático de fotos diferido hasta resolver los conflictos.';
       if(pushed.ok&&!pushed.conflictCount&&photoRemoteEnabled&&!sessionBlockedRef.current){
@@ -240,7 +240,7 @@ export default function App() {
       onlineMode={isSupabaseConfigured}
       offlineResumed={offlineResumed}
     >
-      {view === 'sync-center' && <SyncCenterPage user={user} onSync={handleSync} syncBusy={syncBusy} lastSync={lastSync} onlineMode={isSupabaseConfigured} offlineResumed={offlineResumed} onReviewConflict={row=>setConflictDialog(row)} />}
+      {view === 'sync-center' && <SyncCenterPage user={user} onSync={handleSync} onFullSync={()=>handleSync(true)} syncBusy={syncBusy} lastSync={lastSync} onlineMode={isSupabaseConfigured} offlineResumed={offlineResumed} onReviewConflict={row=>setConflictDialog(row)} />}
       {conflictDialog&&<CountConflictDialog key={conflictDialog.id} user={user} row={conflictDialog} onClose={()=>setConflictDialog(null)} onResolved={async()=>{setConflictDialog(null);await handleSync();}} onRefresh={async()=>{const rows=await listGroupConflicts();setConflictDialog(rows.find(r=>r.id===conflictDialog.id)||null);}}/>}
       {view==='count-history'&&user.role==='admin'&&!offlineResumed&&<CountHistoryPage/>}
       {view === 'inventory-control' && user.role === 'admin' && <InventoryControlPage onOpenReconciliation={openReconciliation} />}
