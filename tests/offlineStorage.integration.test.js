@@ -2,7 +2,7 @@ import 'fake-indexeddb/auto';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {openOperationalDatabase,OPERATIONAL_STORES,saveCampaignBundleLocal,updateGroupCount,buildGroupCountId,readLocationCountBundle,finalizeLocationLocally,createOperationalBackup,getPendingInventorySummary,currentLocationWrites,updateLocation,createDiscoveredLocation,saveFoundItem,readMaterialCatalogLocal,replaceMaterialCatalogLocal} from '../src/lib/db.js';
-import {applyVerifiedSnapshotLocations,listSnapshotByLocation} from '../src/lib/db.js';
+import {applyVerifiedSnapshotLocations,listSnapshotByLocation,markRecordsSynced} from '../src/lib/db.js';
 import {createAccountCacheBinding} from '../src/lib/accountCacheRules.js';
 
 const profile={id:'12345678-1234-1234-1234-123456789abc',email:'general@example.com',role:'contador',active:true};
@@ -106,6 +106,7 @@ test('reconciliación de base verificada elimina solo filas sincronizadas y cons
  const base={id:'manifest-s',campaign_id:campaign.id,location_id:location.id,warehouse:'H',zone:'Z',location:'L',material_code:'001',unit:'EA',batch:'B',system_qty:5,sync_status:'synced'};
  const pending={...base,id:'manifest-sp',location_id:pendingLocation.id,location:'P',sync_status:'pending'};
  await saveCampaignBundleLocal({campaign,locations:[location,pendingLocation],snapshotItems:[base,pending]});
+ await markRecordsSynced('snapshot',[base.id]);
  const report=await applyVerifiedSnapshotLocations(new Map([[location.id,[]],[pendingLocation.id,[]]]));
  assert.equal(report.removed,1);
  assert.equal(report.deferred,1);
