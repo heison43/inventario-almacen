@@ -1,4 +1,5 @@
 import * as XLSX from 'xlsx';
+import { evidenceExportStatus } from './photoRemoteRules.js';
 import {
   buildGroupCountId,
   findFoundItemsByMaterialCode,
@@ -305,7 +306,7 @@ function splitDateTime(value) {
   };
 }
 
-export function exportReconciliationXlsx(rows, fileName = 'conciliacion-inventario.xlsx') {
+export function buildReconciliationWorkbook(rows, evidenceIndex = null) {
   const labels = {
     buen_estado: 'Buen estado',
     mal_estado: 'Mal estado',
@@ -338,14 +339,19 @@ export function exportReconciliationXlsx(rows, fileName = 'conciliacion-inventar
       EstadoFisico: labels[row.material_condition] || labels.buen_estado,
       CantidadEstadoFisico: row.condition_qty ?? '',
       Comentario: row.comment || '',
-      'Precio unitario de referencia (nuevo)':row.reference_unit_price??''
+      'Precio unitario de referencia (nuevo)':row.reference_unit_price??'',
+      'Evidencia fotográfica': evidenceExportStatus(row,evidenceIndex)
     };
   });
 
   const worksheet = XLSX.utils.json_to_sheet(exportRows);
   const workbook = XLSX.utils.book_new();
   XLSX.utils.book_append_sheet(workbook, worksheet, 'Conciliacion');
-  XLSX.writeFile(workbook, fileName);
+  return workbook;
+}
+
+export function exportReconciliationXlsx(rows, fileName = 'conciliacion-inventario.xlsx', evidenceIndex = null) {
+  XLSX.writeFile(buildReconciliationWorkbook(rows,evidenceIndex),fileName);
 }
 
 export function exportLocalBackup(rows, fileName = 'respaldo-conteo-local.xlsx') {

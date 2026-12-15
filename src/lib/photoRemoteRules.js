@@ -22,3 +22,10 @@ export function indexEvidence(rows,photos){
  for(const photo of photos){const key=evidenceLinkKey(photo);if(result.has(key))result.get(key).push(photo);}
  return result;
 }
+
+// Absence is only meaningful after a successful lookup of this exact row.
+export function evidenceExportStatus(row,index){
+ const key=evidenceLinkKey(row);
+ if(!key||!index?.has(key))return 'No verificada';
+ return index.get(key).length?'Sí':'No';
+}

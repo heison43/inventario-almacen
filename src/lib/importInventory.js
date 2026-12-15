@@ -18,6 +18,27 @@ export const REQUIRED_FIELDS = [
   { key: 'total_value', label: 'Valor total', required: false, visible: false }
 ];
 
+// Plantilla sin materiales de ejemplo; sus encabezados salen del mismo
+// catálogo de campos que utiliza el importador.
+export function buildInventoryTemplateWorkbook(){
+ const headers=REQUIRED_FIELDS.filter(field=>field.visible).map(field=>field.label);
+ const sheet=XLSX.utils.aoa_to_sheet([headers]);
+ sheet['!cols']=[23,42,34,12,24,25,33,20].map(wch=>({wch}));
+ // Reserve formatted text cells for identifier columns. Empty stub cells
+ // must not be interpreted as inventory records by the importer.
+ for(let r=2;r<=1001;r++){
+  for(const col of ['A','D','F','G','H'])sheet[col+r]={t:'s',v:'',z:'@'};
+ }
+ sheet['!ref']='A1:H1001';
+ const wb=XLSX.utils.book_new();
+ XLSX.utils.book_append_sheet(wb,sheet,'Inventario');
+ return wb;
+}
+
+export function downloadInventoryTemplate(){
+ XLSX.writeFile(buildInventoryTemplateWorkbook(),'plantilla_inventario.xlsx',{compression:true});
+}
+
 const aliases = {
   warehouse: [
     'almacen',
@@ -144,7 +165,8 @@ export async function parseInventoryFile(file) {
   const buffer = await file.arrayBuffer();
   const workbook = XLSX.read(buffer, { type: 'array' });
   const firstSheet = workbook.Sheets[workbook.SheetNames[0]];
-  const rows = XLSX.utils.sheet_to_json(firstSheet, { defval: '' });
+  // Ignore fully empty formatted rows, not partial or invalid material records.
+  const rows = XLSX.utils.sheet_to_json(firstSheet, { defval: '' }).filter(row=>Object.values(row).some(value=>value!==''&&value!=null));
   const columns = rows.length ? Object.keys(rows[0]) : [];
   return { rows, columns, sheetName: workbook.SheetNames[0] };
 }

@@ -209,6 +209,25 @@ export default function ReconciliationPage({ selectedCampaignId,user }) {
   }, [filteredRows, safePage, pageSize]);
 
   const evidenceEnabled=photoRemoteEnabled&&user?.role==='admin';
+  const [exportingExcel,setExportingExcel]=useState(false);
+  const exportLock=useRef(false);
+
+  async function exportExcelWithEvidence(){
+    if(exportLock.current||!selectionReady||!filteredRows.length)return;
+    exportLock.current=true;setExportingExcel(true);
+    const exportRows=filteredRows;
+    let index=null,warning='';
+    try{
+      if(evidenceEnabled){
+        setMessage('Consultando evidencias de todos los registros filtrados para exportar Excel...');
+        try{index=await listEvidenceForReconciliation(user,exportRows);}
+        catch(error){warning='No se pudieron consultar todas las evidencias: '+error.message;}
+      }else warning='La consulta de evidencias no está disponible para esta sesión.';
+      exportReconciliationXlsx(exportRows,undefined,index);
+      setMessage(warning? 'Excel exportado. '+warning+' Se marcaron como No verificada, no como No.':'Excel exportado. La columna Evidencia fotográfica indica si existe un registro asociado en el servidor; no verifica los archivos de imagen ni las fotos aún pendientes de envío.');
+    }catch(error){setMessage('No se pudo exportar Excel: '+error.message);}
+    finally{exportLock.current=false;setExportingExcel(false);}
+  }
   const [evidenceIndex,setEvidenceIndex]=useState(null);
   const [evidenceError,setEvidenceError]=useState('');
   const [evidenceRefresh,setEvidenceRefresh]=useState(0);
@@ -239,8 +258,8 @@ export default function ReconciliationPage({ selectedCampaignId,user }) {
           <button className="secondary-button" onClick={refreshFromSupabase} disabled={refreshing || loading}>
             <RefreshCw size={16} /> {refreshing ? 'Actualizando base...' : 'Actualizar base'}
           </button>
-          <button className="primary-button" onClick={() => exportReconciliationXlsx(filteredRows)} disabled={!selectionReady||!filteredRows.length}>
-            <Download size={16} /> Exportar Excel
+          <button className="primary-button" onClick={exportExcelWithEvidence} disabled={exportingExcel||!selectionReady||!filteredRows.length}>
+            <Download size={16} /> {exportingExcel?'Preparando Excel...':'Exportar Excel'}
           </button>
           <button type="button" className="secondary-button" disabled={!selectionReady||!rows.length} onClick={()=>{try{exportInventoryAnalysisXlsx(rows,campaigns.filter(c=>activeCampaignIds.includes(c.id)));}catch(error){setMessage('No se pudo exportar el análisis: '+error.message);}}}><Download size={16}/> Exportar análisis</button>
         </div>

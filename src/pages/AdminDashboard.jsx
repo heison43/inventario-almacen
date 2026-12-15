@@ -2,7 +2,7 @@ import MaterialCatalogPanel from '../components/MaterialCatalogPanel.jsx';
 import { FileSpreadsheet, RefreshCw, Trash2, UsersRound } from 'lucide-react';
 import { useEffect, useMemo, useState } from 'react';
 import { listAppUsers, listCampaigns, listLocations, getLocation, readPendingCountQueue, saveLocations, updateLocation, updateLocationsBulk } from '../lib/db.js';
-import { autoDetectMapping, createCampaignFromRows, parseInventoryFile, REQUIRED_FIELDS } from '../lib/importInventory.js';
+import { autoDetectMapping, createCampaignFromRows, parseInventoryFile, REQUIRED_FIELDS, downloadInventoryTemplate } from '../lib/importInventory.js';
 import { deriveZoneFromLocation, formatNumber, statusLabel } from '../lib/utils.js';
 import { parseCutDate } from '../lib/zonePreparation.js';
 import { isSupabaseConfigured, supabase } from '../lib/supabaseClient.js';
@@ -328,9 +328,9 @@ export default function AdminDashboard({ user, onOpenReconciliation }) {
             <h2>Cargar inventario de zona</h2>
             <p>Sube la plantilla oficial de inventario. El sistema consolida por almacén + zona + ubicación + código.</p>
           </div>
-          <a className="secondary-button" href="/templates/plantilla_inventario.csv" download>
+          <button type="button" className="secondary-button" onClick={()=>{try{downloadInventoryTemplate();}catch(error){setMessage("No se pudo descargar la plantilla: "+error.message);}}}>
             Descargar plantilla
-          </a>
+          </button>
         </div>
 
         <div className="form-grid three-cols">
