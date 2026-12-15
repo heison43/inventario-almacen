@@ -501,11 +501,15 @@ async function performPull(user = null,{full=false}={}) {
     const scopedLocations = allowedLocationsForUser(locations, user);
     const scopedLocationIds = scopedLocations.map((location) => location.id);
 
-    const [base, groupCounts, foundItems] = await Promise.all([
+    // Wait for every branch even if one fails, before releasing the pull lock.
+    const result = await Promise.allSettled([
       downloadSnapshotIncrementally(scopedLocationIds,full),
       selectAllByLocationIds('group_counts', scopedLocationIds),
       selectAllByLocationIds('found_items', scopedLocationIds)
     ]);
+    const failed=result.find(row=>row.status==='rejected');
+    if(failed)throw failed.reason;
+    const [base,groupCounts,foundItems]=result.map(row=>row.value);
 
     const prunedFoundItems = await saveRemoteBundle({
       profiles,
@@ -520,7 +524,7 @@ async function performPull(user = null,{full=false}={}) {
 
     return {
       ok: base.deferred===0,
-      message: `Datos actualizados (${base.mode}). Campañas: ${campaigns.length}, ubicaciones: ${locations.length}, base descargada: ${base.downloaded}, base local verificada: ${base.reused}, conteos remotos: ${groupCounts.length}, nuevos limpiados: ${prunedFoundItems}.${base.deferred?' Base diferida por importaciones pendientes: '+base.deferred+' ubicaciones.':''}`
+      message: `Datos actualizados (${base.mode}). Campañas: ${campaigns.length}, ubicaciones: ${locations.length}, base descargada: ${base.downloaded}, base local verificada: ${base.reused}, conteos remotos: ${groupCounts.length}, nuevos limpiados: ${prunedFoundItems}.${base.deferred?' Base diferida por trabajo local pendiente: '+base.deferred+' ubicaciones.':''}`
     };
   } catch (error) {
     return { ok: false, message: error.message };

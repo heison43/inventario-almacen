@@ -172,6 +172,7 @@ export default function App() {
     if (countNavigationGuard.current?.hasDraft()) { setSyncMessage('Guarda o descarta el borrador de conteo rápido antes de sincronizar.'); return; }
     if (!navigator.onLine) { setSyncMessage('Sin red. Los cambios permanecen en el dispositivo.'); return; }
     syncLock.current = true;
+    const startedAt=Date.now();
     setSyncBusy(true);
     setSyncMessage(full===true?'Sincronización completa en curso...':'Sincronizando cambios...');
     try {
@@ -202,7 +203,7 @@ export default function App() {
       const pending = await getPendingInventorySummary();
       if(pushed.conflictCount){const conflicts=await listGroupConflicts();const first=conflicts.find(row=>row.remote?.updated_at);if(first)setConflictDialog(first);}
       const ok = pushed.ok && pulled?.ok !== false && pending.total === 0;
-      setSyncMessage([pushed.message, pulled?.message, photoMessage, 'Pendientes locales: ' + pending.total].filter(Boolean).join(' '));
+      setSyncMessage([pushed.message, pulled?.message, photoMessage, 'Pendientes locales: ' + pending.total+'. Duración: '+((Date.now()-startedAt)/1000).toFixed(1)+' s.'].filter(Boolean).join(' '));
       if (ok) setLastSync(new Date().toISOString());
       window.dispatchEvent(new CustomEvent('inventario-sync-completed', { detail: { ok } }));
     } catch (error) {

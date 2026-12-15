@@ -519,15 +519,21 @@ export async function readSnapshotForManifest(){
 export async function applyVerifiedSnapshotLocations(byLocation){
  if(!byLocation.size)return {deferred:0,removed:0};
  const db=await getDB();
- const tx=db.transaction('snapshot','readwrite');
+ const tx=db.transaction(['snapshot','group_counts','found_items','counts','deleted_records'],'readwrite');
+ const store=tx.objectStore('snapshot');
  let deferred=0,removed=0;
  try{
+  const pendingDeletes=await tx.objectStore('deleted_records').index('sync_status').getAll('pending');
+  const deletedLocations=new Set(pendingDeletes.map(row=>row.location_id));
   for(const [id,rows] of byLocation){
-   const current=await tx.store.index('location_id').getAll(id);
-   if(current.some(row=>row.sync_status!=='synced')){deferred++;continue;}
+   const [current,groups,found,legacy]=await Promise.all([
+    store.index('location_id').getAll(id),
+    ...['group_counts','found_items','counts'].map(name=>tx.objectStore(name).index('location_id').getAll(id))
+   ]);
+   if(current.some(row=>row.sync_status!=='synced')||deletedLocations.has(id)||[...groups,...found,...legacy].some(row=>row.sync_status==='pending')){deferred++;continue;}
    const incoming=new Set(rows.map(row=>row.id));
-   for(const row of current)if(!incoming.has(row.id)){await tx.store.delete(row.id);removed++;}
-   for(const row of rows)await tx.store.put({...row,sync_status:'synced'});
+   for(const row of current)if(!incoming.has(row.id)){await store.delete(row.id);removed++;}
+   for(const row of rows)await store.put({...row,sync_status:'synced'});
   }
   await tx.done;
   return {deferred,removed};
