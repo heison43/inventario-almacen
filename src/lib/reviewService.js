@@ -574,7 +574,7 @@ export async function syncReviewPendingChanges(user = null) {
     return {
       ok: true,
       message: `${held?'Revisiones protegidas sin enviar: '+held+'. '+heldReasons.slice(0,3).join(' | ')+' ':''}Revisión sincronizada. Grupos: ${totals.batches}, códigos: ${totals.items}, WMS: ${totals.wms}, revisiones: ${totals.recounts}, ubicaciones recontadas: ${totals.recount_lines}.`,
-      totals
+      totals,held
     };
   } catch (error) {
     return { ok: false, message: error.message };
@@ -617,8 +617,9 @@ export async function deleteReviewBatchEverywhere(batchId) {
   try {
     if(periodMode())await verifyReviewPeriod(await getReviewBatch(batchId));
     if (isSupabaseConfigured) {
-      const { error } = await supabase.from('review_batches').delete().eq('id', batchId);
+      const { data,error } = await supabase.from('review_batches').delete().eq('id', batchId).select('id').maybeSingle();
       if (error) throw new Error(`review_batches: ${error.message}`);
+      if(data?.id!==batchId)throw Error('El servidor no confirmó la eliminación de la revisión. Se conserva la copia local.');
     }
     const local = await deleteLocalReviewBatchCascade(batchId);
     return { ok: true, message: `Grupo eliminado. Códigos: ${local.items}, WMS: ${local.wms}, revisiones: ${local.recounts}.` };

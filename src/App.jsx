@@ -21,6 +21,7 @@ import { isSupabaseConfigured,supabase } from './lib/supabaseClient.js';
 import {offlineReopenEnabled,rememberVerifiedOfflineAccess,restoreOfflineAccess,clearOfflineGrant} from './lib/offlineAccess.js';
 import {sdkSessionIdentity,sessionChanged} from './lib/offlineAccessRules.js';
 import { pullFromSupabase, syncPendingChanges } from './lib/remoteSync.js';
+import {syncFullyConfirmed} from './lib/syncCompletionRules.js';
 import {useInventoryScope} from './lib/useInventoryScope.js';
 import {getCampaign} from './lib/db.js';
 
@@ -194,19 +195,20 @@ export default function App() {
       const pushed = await syncPendingChanges(profile);
       if(sessionBlockedRef.current)throw Error('La sesión cambió durante el envío. Revisa pendientes después de volver a ingresar.');
       const pulled = pushed.ok ? await pullFromSupabase(profile,{full:full===true}) : null;
-      let photoMessage='';
+      let photoMessage='',photosConfirmed=!photoRemoteEnabled;
       if(pushed.ok&&pushed.conflictCount&&photoRemoteEnabled)photoMessage='Envío automático de fotos diferido hasta resolver los conflictos.';
       if(pushed.ok&&!pushed.conflictCount&&photoRemoteEnabled&&!sessionBlockedRef.current){
         try{
           const photos=await syncPhotoEvidence(profile);
+          photosConfirmed=photos.failed.length===0;
           photoMessage='Fotos: '+photos.confirmed+' enviadas y verificadas, '+photos.already+' confirmadas antes, '+photos.failed.length+' pendientes.';
           if(photos.failed.length)photoMessage+=' Revisa Fotografías locales para reintentar. '+photos.failed[0].message;
         }catch(error){photoMessage='Fotografías pendientes de revisión: '+error.message;}
       }
-      const pending = await getPendingInventorySummary();
-      if(pushed.conflictCount){const conflicts=await listGroupConflicts();const first=conflicts.find(row=>row.remote?.updated_at);if(first)setConflictDialog(first);}
-      const ok = pushed.ok && pulled?.ok !== false && pending.total === 0;
-      setSyncMessage([pushed.message, pulled?.message, photoMessage, 'Pendientes locales: ' + pending.total+'. Duración: '+((Date.now()-startedAt)/1000).toFixed(1)+' s.'].filter(Boolean).join(' '));
+      const [pending,conflicts]=await Promise.all([getPendingInventorySummary(),listGroupConflicts()]);
+      if(pushed.conflictCount){const first=conflicts.find(row=>row.remote?.updated_at);if(first)setConflictDialog(first);}
+      const ok=syncFullyConfirmed({pushed,pulled,pending:pending.total,conflicts:conflicts.length,photosConfirmed,sessionValid:!sessionBlockedRef.current});
+      setSyncMessage([ok?'Sincronización completamente confirmada.':'Sincronización incompleta: revisa los resultados antes de cerrar el inventario.',pushed.message, pulled?.message, photoMessage, 'Pendientes locales: ' + pending.total+'. Duración: '+((Date.now()-startedAt)/1000).toFixed(1)+' s.'].filter(Boolean).join(' '));
       if (ok) setLastSync(new Date().toISOString());
       window.dispatchEvent(new CustomEvent('inventario-sync-completed', { detail: { ok } }));
     } catch (error) {

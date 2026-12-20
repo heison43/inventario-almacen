@@ -365,7 +365,7 @@ async function performPendingSync(user) {
       ok: reviewSync.ok,
       pending: pending.total,
       conflictCount:conflicts.length,
-      allConfirmed: reviewSync.ok && pending.total === 0 && conflicts.length===0,
+      allConfirmed: reviewSync.ok && (reviewSync.held??0)===0 && heldImports===0 && heldWrites===0 && deferredLocations===0 && pending.total === 0 && conflicts.length===0,
       message: `${heldImports||heldWrites?'Pendientes protegidos por inventario: '+heldImports+' campañas y '+heldWrites+' registros no enviados; requieren revisión administrativa. No se borraron ni reasignaron. ':''}${conflicts.length ? 'Sincronización parcial: '+conflicts.length+' conflicto(s) conservado(s) en este dispositivo. Revisa '+conflicts.slice(0,5).map(row=>row.material_code+' ('+row.location+')').join(', ')+'. No se publicaron estados de las ubicaciones en conflicto. ' : ''}Envío procesado. Campañas recuperadas: ${imported}. Conteos: ${syncedGroups}, nuevos: ${syncedFound}, eliminados: ${deletedFound}, ubicaciones: ${syncedLocations}; estados diferidos por cambios o pendientes locales: ${deferredLocations}. ${reviewSync.ok ? reviewSync.message : `Revisión pendiente: ${reviewSync.message}`} Pendientes en el dispositivo: ${pending.total}.`
     };
   } catch (error) {
@@ -404,8 +404,9 @@ export async function deleteCampaignEverywhere(campaignId, { allowWithCounts = f
         };
       }
 
-      const { error } = await supabase.from('campaigns').delete().eq('id', campaignId);
+      const { data,error } = await supabase.from('campaigns').delete().eq('id', campaignId).select('id').maybeSingle();
       if (error) throw new Error(`campaigns: ${error.message}`);
+      if(data?.id!==campaignId)throw Error('El servidor no confirmó la eliminación de la campaña. Se conserva la copia local.');
     }
 
     const local = await deleteLocalCampaignCascade(campaignId);
