@@ -41,7 +41,7 @@ jobs:
             docker exec -i "$DB_CONTAINER" psql -U postgres -d postgres -v ON_ERROR_STOP=1 < "$file"
           done
           if [ "$GITHUB_REF" = 'refs/heads/release/inventario-2027' ]; then
-            for file in tests/sql/period-fixture.sql supabase/migration_v30_inventory_periods.sql tests/sql/inventory-periods.sql supabase/migration_v31_review_recount_atomic.sql tests/sql/review-recount-atomic.sql supabase/migration_v32_period_close_readiness.sql tests/sql/period-close-readiness.sql; do
+            for file in tests/sql/period-fixture.sql supabase/migration_v30_inventory_periods.sql tests/sql/inventory-periods.sql supabase/migration_v31_review_recount_atomic.sql tests/sql/review-recount-atomic.sql supabase/migration_v32_period_close_readiness.sql tests/sql/period-close-readiness.sql supabase/migration_v33_review_wms_atomic.sql tests/sql/review-wms-atomic.sql; do
               echo "Validando $file"
               docker exec -i "$DB_CONTAINER" psql -U postgres -d postgres -v ON_ERROR_STOP=1 < "$file"
             done

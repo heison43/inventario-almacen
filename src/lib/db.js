@@ -1299,6 +1299,20 @@ export async function updateReviewItem(id, changes) {
   return updated;
 }
 
+export async function saveVerifiedReviewWmsBundle(batch,rows){
+ const db=await getDB(),tx=db.transaction(['review_batches','review_wms_stock'],'readwrite');
+ const headers=tx.objectStore('review_batches'),details=tx.objectStore('review_wms_stock');
+ try{
+  if(!batch?.id||!Array.isArray(rows)||!Number.isFinite(Date.parse(batch.updated_at))||rows.some(r=>r.batch_id!==batch.id||!r.id)||new Set(rows.map(r=>r.id)).size!==rows.length)throw Error('Base WMS no verificable.');
+  const previous=await headers.get(batch.id),existing=await details.index('batch_id').getAll(batch.id);
+  if(previous?.sync_status==='pending'||existing.some(r=>r.sync_status==='pending')||(previous&&Date.parse(previous.updated_at)>Date.parse(batch.updated_at))){await tx.done;return false;}
+  if(previous?.inventory_period&&previous.inventory_period!==batch.inventory_period)throw Error('Inventario de revisión inconsistente.');
+  for(const row of existing)await details.delete(row.id);
+  for(const row of rows)await details.put({...row,sync_status:'synced'});
+  await headers.put({...batch,sync_status:'synced'});await tx.done;return true;
+ }catch(e){try{tx.abort();}catch{}try{await tx.done;}catch{}throw e;}
+}
+
 export async function replaceReviewWmsStock(batchId, rows) {
   const db = await getDB();
   const tx = db.transaction('review_wms_stock', 'readwrite');

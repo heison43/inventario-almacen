@@ -14,7 +14,7 @@ import {
   listReviewRecountLinesByItem,
   listReviewWmsStock,
   acknowledgeSyncedRows,
-  replaceReviewWmsStock,
+  replaceReviewWmsStock,saveVerifiedReviewWmsBundle,
   replaceReviewRecountLines,
   replaceRemoteReviewRecountLines,
   saveReviewBatch,
@@ -253,7 +253,6 @@ export async function createReviewBatchFromFiles({
 }
 
 export async function replaceReviewWmsFromFile({ batchId, wmsFile }) {
-  if(periodMode())throw Error('La sustitución de WMS está temporalmente deshabilitada en modo inventarios hasta que sea atómica. Conserva el grupo original.');
   const batch = await getReviewBatch(batchId);
   if (!batch) throw new Error('No se encontró el grupo de revisión.');
   await verifyReviewPeriod(batch);
@@ -262,6 +261,23 @@ export async function replaceReviewWmsFromFile({ batchId, wmsFile }) {
   const now = new Date().toISOString();
   const rows = normalizeWmsRows(parsed, batchId, new Set(items.map((item) => item.material_code)))
     .map((row) => ({ ...row, sync_status: 'pending', created_at: now, updated_at: now }));
+  if(periodMode()){
+    if(batch.sync_status!=='synced'||(await listReviewWmsStock(batchId)).some(r=>r.sync_status!=='synced'))throw Error('Sincroniza primero la revisión existente.');
+    const allowed=new Set(items.map(i=>i.material_code));
+    for(const row of parsed.rows){
+      if(!allowed.has(cleanCode(readField(row,parsed.mapping.material_code))))continue;
+      const value=readField(row,parsed.mapping.current_qty);
+      const valid=typeof value==='number'?Number.isFinite(value):/^-?(?:\d+|\d{1,3}(?:\.\d{3})+)(?:,\d+)?$/.test(String(value).trim());
+      if(!valid||!String(readField(row,parsed.mapping.location)).trim())throw Error('El archivo contiene cantidades o ubicaciones inválidas para un código de la revisión.');
+    }
+    if(rows.length>20000)throw Error('La base supera 20.000 líneas agrupadas. No se modificó la revisión.');
+    if(!window.confirm('Reemplazar solo la referencia WMS de '+batch.name+' por '+rows.length+' líneas agrupadas, sin modificar los conteos físicos ni los reconteos. ¿Confirmar?'))throw Error('Actualización cancelada.');
+    const {data,error}=await supabase.rpc('inventory_replace_review_wms',{p_batch_id:batch.id,p_expected_updated_at:batch.updated_at,p_filename:wmsFile.name,p_rows:rows.map(stripLocal)});
+    if(error)throw Error('No se confirmó el reemplazo: '+error.message+'. Conserva el archivo original y actualiza la revisión antes de reintentar.');
+    if(data?.batch?.id!==batch.id||data.batch.inventory_period!==batch.inventory_period||!Array.isArray(data.rows)||data.rows.length!==rows.length)throw Error('Respuesta no verificable; actualiza la revisión antes de reintentar.');
+    const saved=await saveVerifiedReviewWmsBundle(data.batch,data.rows);
+    return {rows:data.rows,sync:{ok:saved,message:saved?'Base WMS confirmada de forma atómica.':'El servidor confirmó la base. La copia local tiene cambios pendientes o más recientes; actualiza sin descartar datos.'}};
+  }
   if (isSupabaseConfigured) {
     const { error } = await supabase.from('review_wms_stock').delete().eq('batch_id', batchId);
     if (error) throw new Error(`review_wms_stock: ${error.message}`);
@@ -481,7 +497,7 @@ async function selectAll(table) {
   const all = [];
   let from = 0;
   while (true) {
-    const { data, error } = await supabase.from(table).select('*').range(from, from + PAGE_SIZE - 1);
+    const { data, error } = await supabase.from(table).select('*').order('id').range(from, from + PAGE_SIZE - 1);
     if (error) throw new Error(`${table}: ${error.message}`);
     const rows = data || [];
     all.push(...rows);
@@ -571,13 +587,20 @@ export async function pullReviewFromSupabase() {
     const [batches, items, wms, recounts, recountLines] = await Promise.all([
       selectAll('review_batches'),
       selectAll('review_items'),
-      selectAll('review_wms_stock'),
+      periodMode()?Promise.resolve([]):selectAll('review_wms_stock'),
       selectAll('review_recounts'),
       selectAll('review_recount_lines')
     ]);
-    await saveReviewBatches(batches.map((row) => ({ ...row, sync_status: 'synced' })), { preservePending: true });
+    if(periodMode()){
+      for(const b of batches){
+        const {data,error}=await supabase.rpc('inventory_read_review_wms',{p_batch_id:b.id});
+        if(error||data?.batch?.id!==b.id||!Array.isArray(data.rows))throw Error(error?.message||'Base WMS no verificable');
+        await saveVerifiedReviewWmsBundle(data.batch,data.rows);
+        wms.push(...data.rows);
+      }
+    }else await saveReviewBatches(batches.map((row) => ({ ...row, sync_status: 'synced' })), { preservePending: true });
     await saveReviewItems(items.map((row) => ({ ...row, sync_status: 'synced' })), { preservePending: true });
-    await saveReviewWmsStock(wms.map((row) => ({ ...row, sync_status: 'synced' })), { preservePending: true });
+    if(!periodMode())await saveReviewWmsStock(wms.map((row) => ({ ...row, sync_status: 'synced' })), { preservePending: true });
     if(periodMode())await saveRemoteReviewRecountBundles(recounts,recountLines);
     else{
       await saveReviewRecounts(recounts.map((row) => ({ ...row, sync_status: 'synced' })), { preservePending: true });
