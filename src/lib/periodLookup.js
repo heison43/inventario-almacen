@@ -1,0 +1,60 @@
+import * as XLSX from 'xlsx';
+import {supabase,isSupabaseConfigured} from './supabaseClient.js';
+import {getCurrentProfile} from './authService.js';
+import {buildMaterialLookupFromRows,buildReconciliationWorkbook} from './reconciliation.js';
+import {summarizeByPeriodAndUnit} from './periodLookupRules.js';
+
+export const periodLookupEnabled=import.meta.env.VITE_ENABLE_INVENTORY_PERIODS==='true'&&isSupabaseConfigured;
+const pageSize=500;
+async function allRows(table,filter){
+ const rows=[];
+ for(let start=0;;start+=pageSize){
+  const {data,error}=await filter(supabase.from(table).select('*')).order('id',{ascending:true}).range(start,start+pageSize-1);
+  if(error)throw Error(table+': '+error.message);
+  rows.push(...(data||[]));
+  if((data||[]).length<pageSize)return rows;
+ }
+}
+async function rowsByIds(table,ids){
+ const rows=[];
+ for(let i=0;i<ids.length;i+=50)rows.push(...await allRows(table,q=>q.in('id',ids.slice(i,i+50))));
+ return rows;
+}
+async function verifiedUser(user){
+ const p=await getCurrentProfile();
+ if(!p?.active||p.id!==user?.id||p.role!==user?.role)throw Error('No se confirmó la cuenta activa.');
+}
+export async function listInventoryPeriods(user){
+ await verifiedUser(user);
+ return allRows('inventory_periods',q=>q);
+}
+export async function queryInventoryPeriods(user,materialCode,selected='all'){
+ await verifiedUser(user);
+ const code=String(materialCode||'').trim();
+ if(!code||code.length>100)throw Error('Ingresa un código válido.');
+ const periods=await listInventoryPeriods(user);
+ if(selected!=='all'&&!periods.some(p=>p.id===selected))throw Error('El período no está disponible.');
+ // Query exact code using the authenticated client and existing RLS; no full
+ // historical download, no pending writes, no privileged RPC.
+ const [snapshots,groupCounts,foundItems]=await Promise.all(['inventory_snapshot','group_counts','found_items'].map(table=>allRows(table,q=>q.eq('material_code',code))));
+ const all=[...snapshots,...groupCounts,...foundItems];
+ const campaigns=await rowsByIds('campaigns',[...new Set(all.map(r=>r.campaign_id).filter(Boolean))]);
+ const known=new Set(periods.map(p=>p.id));
+ const allowed=new Set(campaigns.filter(c=>known.has(c.inventory_period)&&(selected==='all'||c.inventory_period===selected)).map(c=>c.id));
+ const scope=rows=>rows.filter(r=>allowed.has(r.campaign_id));
+ const locations=await rowsByIds('campaign_locations',[...new Set(scope(all).map(r=>r.location_id).filter(Boolean))]);
+ const visibleLocations=new Set(locations.map(l=>l.id));
+ const visible=rows=>scope(rows).filter(r=>r.location_id?visibleLocations.has(r.location_id):user.role==='admin');
+ const result=buildMaterialLookupFromRows({snapshots:visible(snapshots),groupCounts:visible(groupCounts),foundItems:visible(foundItems),locations,campaigns});
+ await verifiedUser(user);
+ return {rows:result.rows,periods,summary:summarizeByPeriodAndUnit(result.rows,periods)};
+}
+export function exportPeriodLookup(result,code){
+ const workbook=buildReconciliationWorkbook(result.rows);
+ const base=XLSX.utils.sheet_to_json(workbook.Sheets.Conciliacion,{header:1,defval:''});
+ const data=[['Período',...(base[0]||[])],...base.slice(1).map((row,i)=>[result.rows[i].inventory_period,...row])];
+ workbook.Sheets.Conciliacion=XLSX.utils.aoa_to_sheet(data);
+ const summary=result.summary.map(x=>({Periodo:x.period,UM:x.unit,Registros:x.rows,Pendientes:x.pending,SistemaTotal:x.system,SistemaContado:x.countedSystem,FisicoContado:x.physical??'',DiferenciaContada:x.difference??''}));
+ XLSX.utils.book_append_sheet(workbook,XLSX.utils.json_to_sheet(summary),'Por periodo y UM');
+ XLSX.writeFile(workbook,'consulta-periodos-'+String(code).replace(/[^a-zA-Z0-9_-]/g,'_')+'.xlsx');
+}

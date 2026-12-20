@@ -1,11 +1,17 @@
 import { Download, RefreshCw, Search } from 'lucide-react';
+import PeriodLookupPanel from '../components/PeriodLookupPanel.jsx';
+import {periodLookupEnabled} from '../lib/periodLookup.js';
 import { useMemo, useState } from 'react';
 import { buildMaterialLookup, exportReconciliationXlsx } from '../lib/reconciliation.js';
 import { formatNumber, statusLabel } from '../lib/utils.js';
 import { isSupabaseConfigured } from '../lib/supabaseClient.js';
 import { pullFromSupabase } from '../lib/remoteSync.js';
 
-export default function QuickLookupPage({ user }) {
+export default function QuickLookupPage({user}){
+ return periodLookupEnabled?<PeriodLookupPanel user={user}/>:<LocalLookupPage user={user}/>;
+}
+
+function LocalLookupPage({ user }) {
   const [input, setInput] = useState('');
   const [searchedCode, setSearchedCode] = useState('');
   const [rows, setRows] = useState([]);

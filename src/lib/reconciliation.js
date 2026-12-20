@@ -93,6 +93,11 @@ export async function buildMaterialLookup(materialCode) {
     getCampaignsByIds(Array.from(campaignIds))
   ]);
 
+  return buildMaterialLookupFromRows({snapshots,groupCounts,foundItems,locations,campaigns});
+}
+
+// Read-only reconciliation reused for historical queries without modifying IndexedDB.
+export function buildMaterialLookupFromRows({snapshots,groupCounts,foundItems,locations,campaigns}) {
   const countMap = new Map(groupCounts.map((count) => [count.id, count]));
   const locationMap = new Map(locations.map((location) => [location.id, location]));
   const campaignMap = new Map(campaigns.map((campaign) => [campaign.id, campaign]));
@@ -110,6 +115,7 @@ export async function buildMaterialLookup(materialCode) {
     return {
       campaign_id: item.campaign_id,
       campaign_name: campaign?.name || item.campaign_id,
+      inventory_period: campaign?.inventory_period || null,
       warehouse: item.warehouse,
       zone: item.zone,
       location: item.location,
@@ -143,6 +149,7 @@ export async function buildMaterialLookup(materialCode) {
     rows.push({
       campaign_id: found.campaign_id,
       campaign_name: campaign?.name || found.campaign_id,
+      inventory_period: campaign?.inventory_period || null,
       warehouse: found.warehouse,
       zone: found.zone,
       location: found.location,
