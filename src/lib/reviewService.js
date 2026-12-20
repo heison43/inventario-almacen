@@ -26,6 +26,16 @@ import {
   saveReviewWmsStock
 } from './db.js';
 import { buildMaterialLookup } from './reconciliation.js';
+import {makeActiveWriteScope,requireActiveInventoryPeriod} from './inventoryPeriodRules.js';
+import {summarizeByPeriodAndUnit} from './periodLookupRules.js';
+const periodMode=()=>import.meta.env?.VITE_ENABLE_INVENTORY_PERIODS==='true';
+async function verifyReviewPeriod(batch){
+ if(!periodMode())return;
+ if(!batch?.inventory_period)throw Error('Revisión sin inventario identificado. Conserva sus datos para revisión administrativa.');
+ const periods=await selectAll('inventory_periods');requireActiveInventoryPeriod(periods,batch.inventory_period);
+ const {data,error}=await supabase.from('review_batches').select('id,inventory_period').eq('id',batch.id).maybeSingle();
+ if(error||!data||data.inventory_period!==batch.inventory_period)throw Error('No se confirmó el inventario de la revisión en el servidor.');
+}
 import { isSupabaseConfigured, supabase } from './supabaseClient.js';
 import { normalizeText, toNumber, uid } from './utils.js';
 
@@ -175,8 +185,10 @@ export async function createReviewBatchFromFiles({
   wmsCutAt = '',
   codesFile,
   wmsFile,
-  user
+  user,
+  inventoryPeriod
 }) {
+  if(periodMode()){if(user?.role!=='admin')throw Error('Se requiere administrador.');requireActiveInventoryPeriod(await selectAll('inventory_periods'),inventoryPeriod);}
   const cleanName = String(name || '').trim();
   if (!cleanName) throw new Error('Escribe un nombre para el grupo de revisión.');
   if (!codesFile) throw new Error('Selecciona el archivo con los códigos a revisar.');
@@ -195,6 +207,7 @@ export async function createReviewBatchFromFiles({
     id: batchId,
     name: cleanName,
     review_type: reviewType,
+    ...(inventoryPeriod?{inventory_period:inventoryPeriod}:{}),
     status: 'activa',
     responsible: String(responsible || user?.name || user?.email || '').trim(),
     notes: String(notes || '').trim(),
@@ -241,6 +254,7 @@ export async function createReviewBatchFromFiles({
 export async function replaceReviewWmsFromFile({ batchId, wmsFile }) {
   const batch = await getReviewBatch(batchId);
   if (!batch) throw new Error('No se encontró el grupo de revisión.');
+  await verifyReviewPeriod(batch);
   const items = await listReviewItems(batchId);
   const parsed = await parseReviewSpreadsheet(wmsFile, 'wms');
   const now = new Date().toISOString();
@@ -273,7 +287,7 @@ function summarizeWmsForCode(rows) {
   return Array.from(byLocation.values()).sort((a, b) => String(a.location).localeCompare(String(b.location)));
 }
 
-export async function buildReviewBatchView(batchId) {
+export async function buildReviewBatchView(batchId,periodId) {
   const [batch, items, wmsRows, recounts, recountLines] = await Promise.all([
     getReviewBatch(batchId),
     listReviewItems(batchId),
@@ -282,6 +296,7 @@ export async function buildReviewBatchView(batchId) {
     listReviewRecountLines(batchId)
   ]);
   if (!batch) return { batch: null, items: [], summary: emptyBatchSummary() };
+  if(periodMode()&&(!periodId||batch.inventory_period!==periodId))throw Error('La revisión no corresponde al inventario seleccionado.');
 
   const wmsByCode = new Map();
   for (const row of wmsRows) {
@@ -296,7 +311,13 @@ export async function buildReviewBatchView(batchId) {
   }
 
   const enriched = await Promise.all(items.map(async (item) => {
-    const inventory = await buildMaterialLookup(item.material_code);
+    const inventory = await buildMaterialLookup(item.material_code,periodMode()?periodId:undefined);
+    if(periodMode()){
+      const groups=summarizeByPeriodAndUnit(inventory.rows,[{id:periodId,name:periodId}]);
+      const one=groups.length===1?groups[0]:null;
+      const complete=one&&!one.pending&&!one.overlaps;
+      inventory.summary={...inventory.summary,system_qty:one?.system??null,physical_qty:complete?one.physical:null,difference:complete?one.difference:null};
+    }
     const codeWmsRows = wmsByCode.get(item.material_code) || [];
     const wmsLocations = summarizeWmsForCode(codeWmsRows);
     const wmsTotal = wmsLocations.reduce((sum, row) => sum + Number(row.qty || 0), 0);
@@ -322,7 +343,7 @@ export async function buildReviewBatchView(batchId) {
       ? itemRecountLines.reduce((sum, row) => sum + Number(row.qty || 0), 0)
       : recount?.recount_qty;
     const currentDifference = recountQty === null || recountQty === undefined || recountQty === ''
-      ? Number(inventory.summary.physical_qty || 0) - wmsTotal
+      ? (periodMode()?null:Number(inventory.summary.physical_qty || 0) - wmsTotal)
       : Number(recountQty || 0) - wmsTotal;
 
     return {
@@ -370,6 +391,8 @@ function emptyBatchSummary() {
 }
 
 export async function saveItemRecount({ item, batch, values, user }) {
+  await verifyReviewPeriod(batch);
+  if(item.batch_id!==batch.id)throw Error('El material no corresponde a la revisión.');
   const now = new Date().toISOString();
   const rawLines = Array.isArray(values.lines) ? values.lines : [];
   const normalizedLines = rawLines
@@ -468,7 +491,7 @@ export async function syncReviewPendingChanges(user = null) {
   if (!isSupabaseConfigured) return { ok: false, message: 'Supabase no está configurado. La revisión quedó guardada localmente.' };
   try {
     const isAdmin = user?.role === 'admin';
-    const [allBatches, allItems, allWms, recounts, pendingLines] = await Promise.all([
+    let [allBatches, allItems, allWms, recounts, pendingLines] = await Promise.all([
       isAdmin ? listPendingReviewBatches() : Promise.resolve([]),
       isAdmin ? listPendingReviewItems() : Promise.resolve([]),
       isAdmin ? listPendingReviewWmsStock() : Promise.resolve([]),
@@ -476,8 +499,20 @@ export async function syncReviewPendingChanges(user = null) {
       listPendingReviewRecountLines()
     ]);
 
+    let held=0;
+    if(periodMode()){
+      const [periods,local,remote]=await Promise.all([selectAll('inventory_periods'),listReviewBatches(),selectAll('review_batches')]);
+      const scope=makeActiveWriteScope(periods,local,remote);
+      const allowed=allBatches.filter(b=>scope.permits(b.id,{newImport:true}));
+      held+=allBatches.length-allowed.length;allBatches=allowed;
+      // Allow children of a new batch only after its parent is confirmed.
+      await upsertChunks('review_batches',allBatches);
+      for(const b of allBatches)scope.confirmImport(b);
+      const filter=rows=>{const accepted=rows.filter(r=>scope.permits(r.batch_id));held+=rows.length-accepted.length;return accepted;};
+      allItems=filter(allItems);allWms=filter(allWms);recounts=filter(recounts);pendingLines=filter(pendingLines);
+    }
     const totals = {
-      batches: await upsertChunks('review_batches', allBatches),
+      batches: periodMode()?allBatches.length:await upsertChunks('review_batches', allBatches),
       items: await upsertChunks('review_items', allItems),
       wms: await upsertChunks('review_wms_stock', allWms),
       recounts: await upsertChunks('review_recounts', recounts),
@@ -495,6 +530,7 @@ export async function syncReviewPendingChanges(user = null) {
       const { error: deleteError } = await supabase.from('review_recount_lines').delete().eq('item_id', itemId);
       if (deleteError) throw new Error(`review_recount_lines: ${deleteError.message}`);
       const currentLines = await listReviewRecountLinesByItem(itemId);
+      if(periodMode()&&currentLines.some(line=>!recounts.some(r=>r.item_id===itemId&&r.batch_id===line.batch_id)&&!pendingLines.some(r=>r.item_id===itemId&&r.batch_id===line.batch_id)))throw Error('Detalle de reconteo con asociación inconsistente.');
       totals.recount_lines += await upsertChunks('review_recount_lines', currentLines);
       await acknowledgeSyncedRows('review_recount_lines', currentLines);
     }
@@ -507,7 +543,7 @@ export async function syncReviewPendingChanges(user = null) {
     ]);
     return {
       ok: true,
-      message: `Revisión sincronizada. Grupos: ${totals.batches}, códigos: ${totals.items}, WMS: ${totals.wms}, revisiones: ${totals.recounts}, ubicaciones recontadas: ${totals.recount_lines}.`,
+      message: `${held?'Revisiones protegidas sin enviar: '+held+'. ':''}Revisión sincronizada. Grupos: ${totals.batches}, códigos: ${totals.items}, WMS: ${totals.wms}, revisiones: ${totals.recounts}, ubicaciones recontadas: ${totals.recount_lines}.`,
       totals
     };
   } catch (error) {
@@ -539,6 +575,7 @@ export async function pullReviewFromSupabase() {
 export async function deleteReviewBatchEverywhere(batchId) {
   if (!batchId) return { ok: false, message: 'No se recibió el grupo de revisión.' };
   try {
+    if(periodMode())await verifyReviewPeriod(await getReviewBatch(batchId));
     if (isSupabaseConfigured) {
       const { error } = await supabase.from('review_batches').delete().eq('id', batchId);
       if (error) throw new Error(`review_batches: ${error.message}`);
@@ -550,8 +587,8 @@ export async function deleteReviewBatchEverywhere(batchId) {
   }
 }
 
-export async function exportReviewBatchXlsx(batchId) {
-  const view = await buildReviewBatchView(batchId);
+export async function exportReviewBatchXlsx(batchId,periodId) {
+  const view = await buildReviewBatchView(batchId,periodId);
   if (!view.batch) throw new Error('No se encontró el grupo para exportar.');
 
   const summaryRows = view.items.map((item) => ({
@@ -564,9 +601,9 @@ export async function exportReviewBatchXlsx(batchId) {
     ValorDiferencia: item.expected_value,
     WMSActual: item.wms_total,
     UbicacionesWMS: item.wms_locations.map((row) => `${row.location}: ${row.qty}`).join(' | '),
-    SistemaInventario: item.inventory_summary?.system_qty || 0,
-    FisicoInventario: item.inventory_summary?.physical_qty || 0,
-    DiferenciaInventario: item.inventory_summary?.difference || 0,
+    SistemaInventario: item.inventory_summary?.system_qty ?? '',
+    FisicoInventario: item.inventory_summary?.physical_qty ?? '',
+    DiferenciaInventario: item.inventory_summary?.difference ?? '',
     UbicacionesConteo: item.inventory_rows.map((row) => `${row.location}: ${row.physical_qty ?? ''}`).join(' | '),
     CantidadReconteo: item.recount_total ?? '',
     DiferenciaActual: item.current_difference,
@@ -621,7 +658,8 @@ export async function exportReviewBatchXlsx(batchId) {
   XLSX.utils.book_append_sheet(workbook, XLSX.utils.json_to_sheet(wmsRows), 'Detalle WMS');
   XLSX.utils.book_append_sheet(workbook, XLSX.utils.json_to_sheet(inventoryRows), 'Historial Inventario');
   XLSX.utils.book_append_sheet(workbook, XLSX.utils.json_to_sheet(recountRows), 'Detalle Reconteo');
-  XLSX.writeFile(workbook, `${safeKey(view.batch.name) || 'revision-diferencias'}.xlsx`);
+  if(periodMode())XLSX.utils.book_append_sheet(workbook,XLSX.utils.aoa_to_sheet([['Inventario',view.batch.inventory_period],['Nota','Referencia de inventario limitada al ejercicio seleccionado. Sin totales físicos para registros incompletos o UM incompatibles.']]),'Alcance');
+  XLSX.writeFile(workbook, `${periodId?periodId+'-':''}${safeKey(view.batch.name) || 'revision-diferencias'}.xlsx`);
 }
 
 export { listReviewBatches };

@@ -31,7 +31,7 @@ const EMPTY_FORM = {
   wmsCutAt: ''
 };
 
-export default function DifferenceReviewPage({ user }) {
+export default function DifferenceReviewPage({ user,periodId }) {
   const [batches, setBatches] = useState([]);
   const [selectedBatchId, setSelectedBatchId] = useState('');
   const [view, setView] = useState({ batch: null, items: [], summary: emptySummary() });
@@ -59,7 +59,7 @@ export default function DifferenceReviewPage({ user }) {
   }, [selectedBatchId]);
 
   async function loadBatches(preferredId = '') {
-    const rows = await listReviewBatches();
+    const rows = (await listReviewBatches()).filter(row=>periodId===undefined||row.inventory_period===periodId);
     setBatches(rows);
     const nextId = preferredId || selectedBatchId || rows[0]?.id || '';
     if (nextId && rows.some((row) => row.id === nextId)) setSelectedBatchId(nextId);
@@ -70,7 +70,7 @@ export default function DifferenceReviewPage({ user }) {
     setLoading(true);
     setMessage('Preparando información de WMS e historial de inventario...');
     try {
-      const result = await buildReviewBatchView(batchId);
+      const result = await buildReviewBatchView(batchId,periodId);
       setView(result);
       setReviewForms(Object.fromEntries(result.items.map((item) => [item.id, {
         lines: item.recount_lines?.length
@@ -118,7 +118,8 @@ export default function DifferenceReviewPage({ user }) {
         wmsCutAt: form.wmsCutAt,
         codesFile,
         wmsFile,
-        user
+        user,
+        inventoryPeriod:periodId
       });
       setMessage(`Grupo creado con ${result.stats.codes} códigos. Con existencia WMS: ${result.stats.codesWithWms}; en cero/no presentes: ${result.stats.codesWithoutWms}. ${result.sync.message}`);
       setForm(EMPTY_FORM);
@@ -337,7 +338,7 @@ export default function DifferenceReviewPage({ user }) {
                   <input type="file" accept=".xlsx,.xls,.csv" onChange={(event) => setReplaceWmsFile(event.target.files?.[0] || null)} />
                 </label>
                 <button className="secondary-button" onClick={updateWms} disabled={!replaceWmsFile || loading}>Actualizar WMS</button>
-                <button className="secondary-button" onClick={() => exportReviewBatchXlsx(view.batch.id)} disabled={loading}>
+                <button className="secondary-button" onClick={() => exportReviewBatchXlsx(view.batch.id,periodId)} disabled={loading}>
                   <Download size={16} /> Exportar grupo
                 </button>
                 <button className="danger-button" onClick={() => removeBatch(view.batch)} disabled={loading}>
@@ -390,7 +391,7 @@ export default function DifferenceReviewPage({ user }) {
                     </span>
                     <Metric label="Diferencia listado" value={formatNumber(item.expected_difference)} />
                     <Metric label="WMS actual" value={formatNumber(item.wms_total)} />
-                    <Metric label="Físico inventario" value={formatNumber(item.inventory_summary?.physical_qty || 0)} />
+                    <Metric label="Físico inventario" value={formatOptional(item.inventory_summary?.physical_qty)} />
                     <Metric label={item.recount ? "Diferencia revisión" : "Referencia histórica"} value={formatSigned(item.current_difference)} emphasis />
                     <span className={`review-status-pill ${item.recount?.result || 'pendiente'}`}>{resultLabel(item.recount?.result || 'pendiente')}</span>
                   </button>
@@ -428,7 +429,7 @@ export default function DifferenceReviewPage({ user }) {
 
                         <div className="review-data-block">
                           <h3>Historial del inventario físico</h3>
-                          <p>Sistema corte: <strong>{formatNumber(item.inventory_summary?.system_qty || 0)}</strong> · Físico: <strong>{formatNumber(item.inventory_summary?.physical_qty || 0)}</strong></p>
+                          <p>Sistema corte: <strong>{formatOptional(item.inventory_summary?.system_qty)}</strong> · Físico: <strong>{formatOptional(item.inventory_summary?.physical_qty)}</strong></p>
                           <div className="scroll-hint compact" aria-hidden="true">
                             <span>←</span> Desliza para ver todo el historial del inventario <span>→</span>
                           </div>
@@ -587,7 +588,10 @@ function formatMoney(value) {
   return new Intl.NumberFormat('es-CO', { minimumFractionDigits: 2, maximumFractionDigits: 2 }).format(Number(value || 0));
 }
 
+function formatOptional(value){return value==null?'No verificado':formatNumber(value);}
+
 function formatSigned(value) {
+  if(value==null)return 'No verificado';
   const number = Number(value || 0);
   return `${number > 0 ? '+' : ''}${formatNumber(number)}`;
 }

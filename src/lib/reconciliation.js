@@ -66,7 +66,7 @@ function buildGroupedSnapshot(snapshots) {
 
 
 
-export async function buildMaterialLookup(materialCode) {
+export async function buildMaterialLookup(materialCode,periodId) {
   const code = String(materialCode || '').trim();
   if (!code) {
     return {
@@ -93,7 +93,9 @@ export async function buildMaterialLookup(materialCode) {
     getCampaignsByIds(Array.from(campaignIds))
   ]);
 
-  return buildMaterialLookupFromRows({snapshots,groupCounts,foundItems,locations,campaigns});
+  const allowed=new Set(campaigns.filter(c=>periodId===undefined||Boolean(periodId)&&c.inventory_period===periodId).map(c=>c.id));
+  const scope=rows=>periodId===undefined?rows:rows.filter(r=>allowed.has(r.campaign_id));
+  return buildMaterialLookupFromRows({snapshots:scope(snapshots),groupCounts:scope(groupCounts),foundItems:scope(foundItems),locations,campaigns});
 }
 
 // Read-only reconciliation reused for historical queries without modifying IndexedDB.
@@ -114,6 +116,7 @@ export function buildMaterialLookupFromRows({snapshots,groupCounts,foundItems,lo
 
     return {
       campaign_id: item.campaign_id,
+      evidence_item_id:item.id,location_id:item.location_id,is_found:false,
       campaign_name: campaign?.name || item.campaign_id,
       inventory_period: campaign?.inventory_period || null,
       warehouse: item.warehouse,
@@ -148,6 +151,7 @@ export function buildMaterialLookupFromRows({snapshots,groupCounts,foundItems,lo
     const campaign = campaignMap.get(found.campaign_id);
     rows.push({
       campaign_id: found.campaign_id,
+      evidence_item_id:found.id,location_id:found.location_id,is_found:true,
       campaign_name: campaign?.name || found.campaign_id,
       inventory_period: campaign?.inventory_period || null,
       warehouse: found.warehouse,

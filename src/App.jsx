@@ -237,7 +237,7 @@ export default function App() {
   if (booting) return <div className="loading-screen">Cargando Inventario Almacén...</div>;
   if (!user) return <LoginPage onLogin={handleLogin} initialError={syncMessage} />;
 
-  const scopedView=['counter','inventory-control','reconciliation'].includes(view);
+  const scopedView=['counter','inventory-control','reconciliation','difference-review'].includes(view);
   const scopeReady=!inventoryScope.enabled||Boolean(inventoryScope.id);
   const periodId=inventoryScope.enabled?inventoryScope.id:undefined;
   return (
@@ -278,7 +278,7 @@ export default function App() {
       {view === 'quick-lookup' && <QuickLookupPage user={user} />}
       {view === 'reference-inventory' && <ReferenceInventoryPage user={user} />}
       {view === 'picking' && <Suspense fallback={<div className="panel-card">Cargando módulo de picking...</div>}><PickingPage user={user} onGoToInventory={() => setView('reference-inventory')} /></Suspense>}
-      {view === 'difference-review' && <DifferenceReviewPage user={user} />}
+      {view === 'difference-review' && scopeReady && <DifferenceReviewPage key={periodId||'legacy'} periodId={periodId} user={user} />}
       {view === 'users' && <UsersPage />}
     </Layout>
   );

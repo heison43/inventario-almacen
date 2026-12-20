@@ -41,15 +41,24 @@ export async function syncPhotoEvidence(user){
     const expected=photoMetadata(row,profile.id,await digest(row.blob));
     let remote=await fetchMetadata(row.id);
     if(!remote){
+     if(env.VITE_ENABLE_INVENTORY_PERIODS==='true'){
+      const {data,error}=await supabase.from('campaigns').select('id,inventory_period,inventory_periods!inner(status)').eq('id',row.campaign_id).maybeSingle();
+      if(error||data?.inventory_periods?.status!=='active')throw Error('Evidencia de un inventario no activo o sin identificar. Se conserva localmente.');
+     }
      const {error}=await supabase.from(TABLE).upsert(expected,{onConflict:'id',ignoreDuplicates:true});
      if(error)throw Error(error.message);
      remote=await fetchMetadata(row.id);
     }
     if(!matchesPhotoMetadata(expected,remote))throw Error('Metadatos remotos distintos; no se reemplazaron.');
     // Nunca sobrescribir. Si un intento anterior ya subió el objeto, verificar sus bytes.
-    const upload=await supabase.storage.from(BUCKET).upload(expected.object_path,row.blob,{contentType:'image/jpeg',upsert:false});
-    try{await downloadVerified(expected);}
-    catch(error){throw Error(upload.error?.message||error.message);}
+    // An already uploaded historical object can be acknowledged without trying to write it again.
+    let verified=false;
+    if(env.VITE_ENABLE_INVENTORY_PERIODS==='true'){try{await downloadVerified(expected);verified=true;}catch{}}
+    if(!verified){
+     const upload=await supabase.storage.from(BUCKET).upload(expected.object_path,row.blob,{contentType:'image/jpeg',upsert:false});
+     try{await downloadVerified(expected);}
+     catch(error){throw Error(upload.error?.message||error.message);}
+    }
     await requireProfile(profile);
     await confirmEvidenceUpload(profile,row.id,expected.sha256,photoProject);
     report.confirmed++;
