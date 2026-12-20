@@ -1434,6 +1434,29 @@ export async function saveReviewRecountLines(rows, options = {}) {
   })), options);
 }
 
+// Never merge remote lines into a pending local recount (including a local
+// recount with zero lines after an intentional removal).
+export async function saveRemoteReviewRecountBundles(rows,lines){
+ const db=await getDB(),tx=db.transaction(['review_recounts','review_recount_lines'],'readwrite');
+ const records=tx.objectStore('review_recounts'),details=tx.objectStore('review_recount_lines');
+ try{
+  const [local,localLines]=await Promise.all([records.getAll(),details.getAll()]);
+  const protectedItems=new Set([...local,...localLines].filter(r=>r.sync_status==='pending').map(r=>r.item_id));
+  const byItem=new Map(rows.map(r=>[r.item_id,r]));
+  for(const line of lines)if(!byItem.has(line.item_id)||byItem.get(line.item_id).id!==line.recount_id||byItem.get(line.item_id).batch_id!==line.batch_id)throw Error('El servidor entregó detalle de revisión incompleto.');
+  for(const row of rows){
+   if(protectedItems.has(row.item_id))continue;
+   const old=local.find(r=>r.item_id===row.item_id);
+   if(old&&Date.parse(old.updated_at)>Date.parse(row.updated_at))continue;
+   for(const previous of await details.index('item_id').getAll(row.item_id))await details.delete(previous.id);
+   if(old&&old.id!==row.id)await records.delete(old.id);
+   await records.put({...row,sync_status:'synced'});
+   for(const line of lines.filter(l=>l.item_id===row.item_id))await details.put({...line,sync_status:'synced'});
+  }
+  await tx.done;
+ }catch(error){try{tx.abort();}catch{}try{await tx.done;}catch{}throw error;}
+}
+
 export async function replaceRemoteReviewRecountLines(rows = []) {
   const db = await getDB();
   const tx = db.transaction('review_recount_lines', 'readwrite');

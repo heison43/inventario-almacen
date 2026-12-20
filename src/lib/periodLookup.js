@@ -69,3 +69,12 @@ export function exportPeriodLookup(result,code){
  XLSX.utils.book_append_sheet(workbook,XLSX.utils.json_to_sheet(summary),'Por periodo y UM');
  XLSX.writeFile(workbook,'consulta-periodos-'+String(code).replace(/[^a-zA-Z0-9_-]/g,'_')+'.xlsx');
 }
+
+export async function checkPeriodCloseReadiness(user,periodId){
+ await verifiedUser(user);
+ if(user.role!=='admin'||!periodId)throw Error('Selecciona un inventario con cuenta administrativa.');
+ const {data,error}=await supabase.rpc('inventory_period_close_readiness',{p_period:periodId});
+ if(error)throw Error(error.message);
+ if(data?.period!==periodId||typeof data.server_ready!=='boolean')throw Error('Diagnóstico no verificable.');
+ return data;
+}

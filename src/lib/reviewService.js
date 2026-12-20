@@ -21,7 +21,7 @@ import {
   saveReviewBatches,
   saveReviewItems,
   saveReviewRecount,
-  saveReviewRecountBundle,readReviewRecountBundle,acknowledgeReviewRecountBundle,
+  saveReviewRecountBundle,readReviewRecountBundle,acknowledgeReviewRecountBundle,saveRemoteReviewRecountBundles,
   saveReviewRecounts,
   saveReviewRecountLines,
   saveReviewWmsStock
@@ -503,7 +503,7 @@ export async function syncReviewPendingChanges(user = null) {
       listPendingReviewRecountLines()
     ]);
 
-    let held=0;
+    let held=0;const heldReasons=[];
     if(periodMode()){
       const [periods,local,remote]=await Promise.all([selectAll('inventory_periods'),listReviewBatches(),selectAll('review_batches')]);
       const scope=makeActiveWriteScope(periods,local,remote);
@@ -536,7 +536,7 @@ export async function syncReviewPendingChanges(user = null) {
         const {record,lines}=await readReviewRecountBundle(itemId);
         if(!sent||!record||sent.updated_at!==record.updated_at||!Object.hasOwn(record,'_base_updated_at')||lines.some(l=>l.batch_id!==record.batch_id||l.recount_id!==record.id||l.sync_status!=='pending')){held++;continue;}
         const {data,error}=await supabase.rpc('inventory_save_review_recount',{p_record:stripLocal(record),p_lines:lines.map(stripLocal),p_expected_updated_at:record._base_updated_at});
-        if(error){held++;continue;}
+        if(error){held++;heldReasons.push(record.material_code+': '+error.message);continue;}
         if(Date.parse(data)!==Date.parse(record.updated_at)){held++;continue;}
         if(await acknowledgeReviewRecountBundle(record,lines)){totals.recounts++;totals.recount_lines+=lines.length;}else held++;
         continue;
@@ -557,7 +557,7 @@ export async function syncReviewPendingChanges(user = null) {
     ]);
     return {
       ok: true,
-      message: `${held?'Revisiones protegidas sin enviar: '+held+'. ':''}Revisión sincronizada. Grupos: ${totals.batches}, códigos: ${totals.items}, WMS: ${totals.wms}, revisiones: ${totals.recounts}, ubicaciones recontadas: ${totals.recount_lines}.`,
+      message: `${held?'Revisiones protegidas sin enviar: '+held+'. '+heldReasons.slice(0,3).join(' | ')+' ':''}Revisión sincronizada. Grupos: ${totals.batches}, códigos: ${totals.items}, WMS: ${totals.wms}, revisiones: ${totals.recounts}, ubicaciones recontadas: ${totals.recount_lines}.`,
       totals
     };
   } catch (error) {
@@ -578,8 +578,11 @@ export async function pullReviewFromSupabase() {
     await saveReviewBatches(batches.map((row) => ({ ...row, sync_status: 'synced' })), { preservePending: true });
     await saveReviewItems(items.map((row) => ({ ...row, sync_status: 'synced' })), { preservePending: true });
     await saveReviewWmsStock(wms.map((row) => ({ ...row, sync_status: 'synced' })), { preservePending: true });
-    await saveReviewRecounts(recounts.map((row) => ({ ...row, sync_status: 'synced' })), { preservePending: true });
-    await replaceRemoteReviewRecountLines(recountLines);
+    if(periodMode())await saveRemoteReviewRecountBundles(recounts,recountLines);
+    else{
+      await saveReviewRecounts(recounts.map((row) => ({ ...row, sync_status: 'synced' })), { preservePending: true });
+      await replaceRemoteReviewRecountLines(recountLines);
+    }
     return { ok: true, message: `Revisiones actualizadas. Grupos: ${batches.length}, códigos: ${items.length}, líneas WMS: ${wms.length}, verificaciones: ${recounts.length}, ubicaciones recontadas: ${recountLines.length}.` };
   } catch (error) {
     return { ok: false, message: error.message };

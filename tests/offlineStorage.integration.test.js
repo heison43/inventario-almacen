@@ -138,3 +138,15 @@ test('panel contador consulta únicamente el ejercicio elegido sin borrar otros 
  assert.deepEqual(await readCounterDashboardLocal({periodId:''}),[]);
  assert.equal((await getPendingInventorySummary()).total,before.total+6);
 });
+test('el reconteo local y su detalle pendiente se conservan incluso al eliminar todas las líneas',async()=>{
+ const {saveReviewRecountBundle,readReviewRecountBundle,saveRemoteReviewRecountBundles}=await import('../src/lib/db.js');
+ const r={id:'test-atomic-r',batch_id:'test-atomic-b',item_id:'test-atomic-i',material_code:'001',recount_qty:5,updated_at:'2026-12-19T10:00:00Z',created_at:'2026-12-19T10:00:00Z'};
+ const l={id:'test-atomic-l',batch_id:r.batch_id,item_id:r.item_id,recount_id:r.id,qty:5,updated_at:r.updated_at,created_at:r.created_at};
+ await saveRemoteReviewRecountBundles([r],[l]);
+ const old=(await readReviewRecountBundle(r.item_id)).record;
+ await saveReviewRecountBundle({...r,recount_qty:null,updated_at:'2026-12-19T10:01:00Z'},[],old);
+ await saveRemoteReviewRecountBundles([r],[l]);
+ const kept=await readReviewRecountBundle(r.item_id);
+ assert.equal(kept.record.sync_status,'pending');assert.equal(kept.record.recount_qty,null);assert.equal(kept.record._base_updated_at,r.updated_at);assert.equal(kept.lines.length,0);
+ await assert.rejects(()=>saveReviewRecountBundle(r,[l],old),/cambió/);
+});
