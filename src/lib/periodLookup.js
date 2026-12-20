@@ -4,6 +4,10 @@ import {getCurrentProfile} from './authService.js';
 import {buildMaterialLookupFromRows,buildReconciliationWorkbook} from './reconciliation.js';
 import {summarizeByPeriodAndUnit} from './periodLookupRules.js';
 import {validateCycleDraft} from './inventoryPeriodRules.js';
+import {validatePeriodTransition,assertLocalCloseReady} from './periodLifecycleRules.js';
+import {getPendingInventorySummary,listGroupConflicts} from './db.js';
+import {listOwnerEvidence} from './photoEvidence.js';
+import {photoWasConfirmed} from './photoRemoteRules.js';
 
 export const periodLookupEnabled=import.meta.env.VITE_ENABLE_INVENTORY_PERIODS==='true'&&isSupabaseConfigured;
 const pageSize=500;
@@ -77,4 +81,24 @@ export async function checkPeriodCloseReadiness(user,periodId){
  if(error)throw Error(error.message);
  if(data?.period!==periodId||typeof data.server_ready!=='boolean')throw Error('Diagnóstico no verificable.');
  return data;
+}
+
+export async function transitionInventoryPeriod(user,periodId,action,input){
+ await verifiedUser(user);
+ if(user.role!=='admin'||!periodId)throw Error('Se requiere administrador.');
+ const draft=validatePeriodTransition(action,input);
+ if(action==='archive'){
+  const project=String(import.meta.env.VITE_SUPABASE_URL||'').replace(/\/$/,'');
+  const [pending,conflicts,photos]=await Promise.all([getPendingInventorySummary(),listGroupConflicts(),listOwnerEvidence(user)]);
+  assertLocalCloseReady({pending:pending.total,conflicts:conflicts.length,photos:photos.filter(p=>!photoWasConfirmed(p,project)).length});
+ }
+ const {data,error}=await supabase.rpc('inventory_transition_period',{p_period:periodId,p_action:action,p_reason:draft.reason,p_cut_date:draft.cut_date,p_devices_checked:draft.devices_checked,p_attestation:draft.attestation});
+ if(error)throw Error(error.message+'. Si se interrumpió la conexión, actualiza los inventarios antes de reintentar.');
+ if(data?.period?.id!==periodId||data.period.status!==(action==='activate'?'active':'archived')||!data.audit_id)throw Error('No se confirmó la transición; actualiza antes de reintentar.');
+ return data;
+}
+export async function listPeriodHistory(user){
+ await verifiedUser(user);
+ if(user.role!=='admin')throw Error('Se requiere administrador.');
+ return allRows('inventory_period_history',q=>q);
 }
