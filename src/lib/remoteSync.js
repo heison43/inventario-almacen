@@ -1,5 +1,6 @@
 import {
   listPendingDeletedRecords,
+  listCampaigns,
   readPendingCountQueue,
   readPendingImportBundles,
   currentLocationWrites,
@@ -27,7 +28,7 @@ import { decideDeviceCountWrite, sameCountPayload } from './countConflict.js';
 import {countDeviceId} from './countDevice.js';
 import { equivalentImportRow,importRowDifferences,isInitialImportLocation,validateImportRelations,validateInitialImportBundle,classifyRecoveredLocation,readImportRowsByIdentity } from './importRetryRules.js';
 import { planSnapshotDownload, verifySnapshotDownload } from './snapshotManifest.js';
-import { activeInventoryPeriods } from './inventoryPeriodRules.js';
+import { activeInventoryPeriods,makeActiveWriteScope,partitionPendingQueue } from './inventoryPeriodRules.js';
 import { planCounterLocationWrite } from './locationWriteRules.js';
 
 const PAGE_SIZE = 1000;
@@ -299,16 +300,26 @@ async function performPendingSync(user) {
   if (!isSupabaseConfigured) return { ok: false, message: 'Supabase no está configurado.' };
 
   try {
-    let imported=0;
+    let imported=0,heldImports=0,heldWrites=0;
+    let writeScope=null;
+    if(import.meta.env?.VITE_ENABLE_INVENTORY_PERIODS==='true'){
+      const [periods,localCampaigns,remoteCampaigns]=await Promise.all([selectAll('inventory_periods'),listCampaigns(),selectAll('campaigns','id,inventory_period')]);
+      writeScope=makeActiveWriteScope(periods,localCampaigns,remoteCampaigns);
+    }
     if(user?.role==='admin'){
       const bundles=await readPendingImportBundles();
       for(const bundle of bundles){
+        if(writeScope&&!writeScope.permits(bundle.campaign?.id,{newImport:true})){heldImports++;continue;}
         const result=await pushCampaignBundle(bundle);
         if(!result.ok)throw Error('Campaña '+(bundle.campaign?.name||'sin identificar')+': '+result.message+' Conserva la campaña original; no vuelvas a importarla.');
+        writeScope?.confirmImport(bundle.campaign);
         imported++;
       }
     }
-    const {groups:pendingGroups,found:pendingFound,locations:pendingLocations,deletes:pendingDeletes}=await readPendingCountQueue();
+    const originalQueue=await readPendingCountQueue();
+    const partition=writeScope?partitionPendingQueue(originalQueue,writeScope):{ready:originalQueue,totalHeld:0};
+    heldWrites=partition.totalHeld;
+    const {groups:pendingGroups,found:pendingFound,locations:pendingLocations,deletes:pendingDeletes}=partition.ready;
 
     const foundPayload = pendingFound.map(({ sync_status, ...row }) => ({
       ...row,
@@ -355,7 +366,7 @@ async function performPendingSync(user) {
       pending: pending.total,
       conflictCount:conflicts.length,
       allConfirmed: reviewSync.ok && pending.total === 0 && conflicts.length===0,
-      message: `${conflicts.length ? 'Sincronización parcial: '+conflicts.length+' conflicto(s) conservado(s) en este dispositivo. Revisa '+conflicts.slice(0,5).map(row=>row.material_code+' ('+row.location+')').join(', ')+'. No se publicaron estados de las ubicaciones en conflicto. ' : ''}Envío procesado. Campañas recuperadas: ${imported}. Conteos: ${syncedGroups}, nuevos: ${syncedFound}, eliminados: ${deletedFound}, ubicaciones: ${syncedLocations}; estados diferidos por cambios o pendientes locales: ${deferredLocations}. ${reviewSync.ok ? reviewSync.message : `Revisión pendiente: ${reviewSync.message}`} Pendientes en el dispositivo: ${pending.total}.`
+      message: `${heldImports||heldWrites?'Pendientes protegidos por inventario: '+heldImports+' campañas y '+heldWrites+' registros no enviados; requieren revisión administrativa. No se borraron ni reasignaron. ':''}${conflicts.length ? 'Sincronización parcial: '+conflicts.length+' conflicto(s) conservado(s) en este dispositivo. Revisa '+conflicts.slice(0,5).map(row=>row.material_code+' ('+row.location+')').join(', ')+'. No se publicaron estados de las ubicaciones en conflicto. ' : ''}Envío procesado. Campañas recuperadas: ${imported}. Conteos: ${syncedGroups}, nuevos: ${syncedFound}, eliminados: ${deletedFound}, ubicaciones: ${syncedLocations}; estados diferidos por cambios o pendientes locales: ${deferredLocations}. ${reviewSync.ok ? reviewSync.message : `Revisión pendiente: ${reviewSync.message}`} Pendientes en el dispositivo: ${pending.total}.`
     };
   } catch (error) {
     return { ok: false, message: /Reapertura requiere autorización/.test(error.message)

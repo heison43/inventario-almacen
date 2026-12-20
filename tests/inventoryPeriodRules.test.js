@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {validateCycleDraft,activeInventoryPeriods,requireActiveInventoryPeriod,campaignsForPeriod,campaignInActivePeriod} from '../src/lib/inventoryPeriodRules.js';
+import {validateCycleDraft,activeInventoryPeriods,requireActiveInventoryPeriod,campaignsForPeriod,campaignInActivePeriod,makeActiveWriteScope,partitionPendingQueue} from '../src/lib/inventoryPeriodRules.js';
 test('valid cycle draft uses only accepted input fields; identity and state belong to server',()=>{
  const value=validateCycleDraft({name:'  Alto valor  ',category:'high_value',cut_date:'2026-12-21',notes:'  Piloto  ',id:'2026',kind:'general',status:'archived'});
  assert.deepEqual(value,{name:'Alto valor',category:'high_value',cut_date:'2026-12-21',notes:'Piloto'});
@@ -21,4 +21,18 @@ test('operational scope never interprets empty selection as all, and never mixes
  assert.equal(campaignInActivePeriod(rows[0],'C1',periods),true);
  for(const row of rows.slice(1))assert.equal(campaignInActivePeriod(row,'C1',periods),false);
  assert.equal(campaignInActivePeriod(rows[2],'2026',periods),false);
+});
+test('cola protege históricos, huérfanos y desajustes de período; permite otros inventarios activos',()=>{
+ const periods=[{id:'2026',kind:'general',status:'archived'},{id:'A',kind:'cyclic',status:'active'},{id:'B',kind:'cyclic',status:'active'}];
+ const local=[{id:'a',inventory_period:'A'},{id:'b',inventory_period:'B'},{id:'old',inventory_period:'2026'},{id:'legacy'},{id:'wrong',inventory_period:'B'},{id:'new',inventory_period:'A'}];
+ const remote=[...local.filter(c=>c.id!=='new'&&c.id!=='wrong'),{id:'wrong',inventory_period:'A'}];
+ const scope=makeActiveWriteScope(periods,local,remote);
+ const rows=local.map(c=>({id:c.id+'-row',campaign_id:c.id}));
+ const queue={groups:rows,found:[],locations:[rows[2]],deletes:[rows[3]]};
+ const result=partitionPendingQueue(queue,scope);
+ assert.deepEqual(result.ready.groups.map(r=>r.campaign_id),['a','b']);
+ assert.equal(result.totalHeld,6);assert.equal(queue.groups.length,6);
+ assert.equal(scope.permits('new',{newImport:true}),true);assert.equal(scope.permits('new'),false);
+ scope.confirmImport(local[5]);assert.equal(scope.permits('new'),true);
+ assert.equal(scope.permits('wrong',{newImport:true}),false);assert.equal(scope.permits('legacy',{newImport:true}),false);
 });

@@ -38,3 +38,23 @@ export function campaignsForPeriod(campaigns,periodId){
 export function campaignInActivePeriod(campaign,periodId,periods){
  return !!campaign&&!!periodId&&campaign.inventory_period===periodId&&activeInventoryPeriods(periods).some(p=>p.id===periodId);
 }
+
+// Remote authority plus the original local association. No implicit reassignment.
+export function makeActiveWriteScope(periods,localCampaigns,remoteCampaigns){
+ const active=new Set(activeInventoryPeriods(periods).map(p=>p.id));
+ const local=new Map(localCampaigns.map(c=>[c.id,c.inventory_period]));
+ const remote=new Map(remoteCampaigns.map(c=>[c.id,c.inventory_period]));
+ function permits(id,{newImport=false}={}){
+  const period=local.get(id);
+  return Boolean(period&&active.has(period)&&(remote.has(id)?remote.get(id)===period:newImport));
+ }
+ return {permits,confirmImport(campaign){if(!permits(campaign.id,{newImport:true})||local.get(campaign.id)!==campaign.inventory_period)throw Error('No se confirmó el inventario de la campaña.');remote.set(campaign.id,campaign.inventory_period);}};
+}
+export function partitionPendingQueue(queue,scope){
+ const ready={},held={};
+ for(const key of ['groups','found','locations','deletes']){
+  ready[key]=[];held[key]=[];
+  for(const row of queue[key]||[])(scope.permits(row.campaign_id)?ready:held)[key].push(row);
+ }
+ return {ready,held,totalHeld:Object.values(held).reduce((sum,rows)=>sum+rows.length,0)};
+}
