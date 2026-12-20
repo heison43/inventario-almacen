@@ -19,6 +19,7 @@ import {
 import { exportLocalBackup } from '../lib/reconciliation.js';
 import { isSupabaseConfigured } from '../lib/supabaseClient.js';
 import { pullLocationFromSupabase } from '../lib/remoteSync.js';
+import {campaignInActivePeriod} from '../lib/inventoryPeriodRules.js';
 import { formatNumber, getStatusFromDifference, statusLabel } from '../lib/utils.js';
 import { assertCountAssignment } from '../lib/groupScope.js';
 import { parsePhysicalQuantity, locationIsClosed } from '../lib/countIntegrity.js';
@@ -115,7 +116,7 @@ function groupSnapshotRows(snapshots, groupCounts, foundItems) {
   return [...groups, ...foundGroups].sort((a, b) => `${a.material_code}-${a.material_name}`.localeCompare(`${b.material_code}-${b.material_name}`));
 }
 
-export default function CountPage({ user, campaignId, locationId, selectedGroup, onBack, navigationGuard, offlineResumed=false }) {
+export default function CountPage({ user, campaignId, locationId, selectedGroup, onBack, navigationGuard, offlineResumed=false,periodId,activePeriods=[] }) {
   const assignmentScope={user,group:selectedGroup};
   const [campaign, setCampaign] = useState(null);
   const [location, setLocation] = useState(null);
@@ -185,6 +186,7 @@ export default function CountPage({ user, campaignId, locationId, selectedGroup,
     try {
       let data=await readLocationCountBundle(campaignId,locationId);
       if(request!==loadRequest.current)return;
+      if(periodId!==undefined&&data.campaign.inventory_period!==periodId)throw Error('La ubicación no corresponde al inventario seleccionado.');
       assertCountAssignment(data.location,assignmentScope);
       const discovered=data.location.created_from_physical||String(locationId).startsWith('loc_found_');
       if(!data.snapshot.length&&!discovered&&!offlineResumed&&isSupabaseConfigured&&navigator.onLine){
@@ -205,7 +207,8 @@ export default function CountPage({ user, campaignId, locationId, selectedGroup,
     }
   }
 
-  const closed = locationIsClosed(location);
+  const periodBlocked=periodId!==undefined&&!campaignInActivePeriod(campaign,periodId,activePeriods);
+  const closed = locationIsClosed(location)||periodBlocked;
   const blind=shouldHideSystemQuantities(campaign,user);
   const groupedRows = useMemo(() => groupSnapshotRows(snapshotRows, groupCounts, foundItems), [snapshotRows, groupCounts, foundItems]);
 
@@ -429,6 +432,7 @@ export default function CountPage({ user, campaignId, locationId, selectedGroup,
 
   return (
     <section className="panel-card wide-card count-page">
+      {periodBlocked&&<div role="alert" className="info-box warning-box">El inventario ya no está activo o no se pudo verificar. No se permiten nuevas modificaciones. Los conteos guardados se conservan en este dispositivo.</div>}
       <div className="section-title">
         <div>
           <button className="text-button" onClick={()=>{if(allowQuickNavigation()) onBack();}}><ArrowLeft size={16} /> Volver</button>

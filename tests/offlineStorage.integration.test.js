@@ -1,7 +1,7 @@
 import 'fake-indexeddb/auto';
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {openOperationalDatabase,OPERATIONAL_STORES,saveCampaignBundleLocal,updateGroupCount,buildGroupCountId,readLocationCountBundle,finalizeLocationLocally,createOperationalBackup,getPendingInventorySummary,currentLocationWrites,updateLocation,createDiscoveredLocation,saveFoundItem,readMaterialCatalogLocal,replaceMaterialCatalogLocal} from '../src/lib/db.js';
+import {openOperationalDatabase,OPERATIONAL_STORES,saveCampaignBundleLocal,updateGroupCount,buildGroupCountId,readLocationCountBundle,finalizeLocationLocally,createOperationalBackup,getPendingInventorySummary,currentLocationWrites,updateLocation,createDiscoveredLocation,saveFoundItem,listCampaigns,readCounterDashboardLocal,readMaterialCatalogLocal,replaceMaterialCatalogLocal} from '../src/lib/db.js';
 import {applyVerifiedSnapshotLocations,listSnapshotByLocation,markRecordsSynced} from '../src/lib/db.js';
 import {createAccountCacheBinding} from '../src/lib/accountCacheRules.js';
 
@@ -123,4 +123,18 @@ test('la asociación del inventario se conserva en la campaña local y su respal
  assert.equal(bundle.campaign.inventory_period,campaign.inventory_period);
  const backup=await createOperationalBackup();
  assert.ok(JSON.stringify(backup).includes(campaign.inventory_period));
+});
+
+test('panel contador consulta únicamente el ejercicio elegido sin borrar otros pendientes',async()=>{
+ const before=await getPendingInventorySummary();
+ for(const [suffix,period] of [['a','C1'],['b','C2']]){
+  const c={id:'period-scope-'+suffix,inventory_period:period,name:period,warehouse:'H',zone:'Z',status:'activa'};
+  const l={id:c.id+'-l',campaign_id:c.id,warehouse:'H',zone:'Z',location:'L',location_key:c.id+'-key',status:'pendiente'};
+  const row={id:c.id+'-s',campaign_id:c.id,location_id:l.id,warehouse:'H',zone:'Z',location:'L',material_code:'001',unit:'EA',system_qty:5};
+  await saveCampaignBundleLocal({campaign:c,locations:[l],snapshotItems:[row]});
+ }
+ assert.deepEqual((await readCounterDashboardLocal({periodId:'C1'})).map(c=>c.id),['period-scope-a']);
+ assert.deepEqual((await listCampaigns({periodId:'C2'})).map(c=>c.id),['period-scope-b']);
+ assert.deepEqual(await readCounterDashboardLocal({periodId:''}),[]);
+ assert.equal((await getPendingInventorySummary()).total,before.total+6);
 });

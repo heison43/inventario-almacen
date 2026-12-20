@@ -28,7 +28,7 @@ export default function InventoryPeriodsPanel({user,onChange}){
    if(token!==generation.current)return;
    setDraft(initial);setPeriods(previous=>[...previous.filter(p=>p.id!==row.id),row]);
    setMessage('Inventario creado: '+row.id+'. Selecciónalo en el formulario de campañas.');
-   onChange?.();
+   onChange?.();window.dispatchEvent(new Event('inventario-periods-changed'));
   }catch(e){
    if(token===generation.current){setLoaded(false);setMessage('No se confirmó la creación: '+e.message+'. Actualiza el listado antes de repetir.');}
   }finally{lock.current=false;if(token===generation.current)setBusy(false);}

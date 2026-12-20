@@ -27,6 +27,7 @@ import { decideDeviceCountWrite, sameCountPayload } from './countConflict.js';
 import {countDeviceId} from './countDevice.js';
 import { equivalentImportRow,importRowDifferences,isInitialImportLocation,validateImportRelations,validateInitialImportBundle,classifyRecoveredLocation,readImportRowsByIdentity } from './importRetryRules.js';
 import { planSnapshotDownload, verifySnapshotDownload } from './snapshotManifest.js';
+import { activeInventoryPeriods } from './inventoryPeriodRules.js';
 import { planCounterLocationWrite } from './locationWriteRules.js';
 
 const PAGE_SIZE = 1000;
@@ -183,13 +184,13 @@ async function selectAll(table, columns = '*', applyFilters) {
   return allRows;
 }
 
-async function selectAllByLocationIds(table, locationIds, columns = '*') {
+async function selectAllByLocationIds(table, locationIds, columns = '*',field='location_id') {
   const ids = unique(locationIds);
   if (!ids.length) return [];
   const results = [];
 
   for (const idChunk of chunkRows(ids, IN_FILTER_CHUNK)) {
-    const rows = await selectAll(table, columns, (query) => query.in('location_id', idChunk));
+    const rows = await selectAll(table, columns, (query) => query.in(field, idChunk));
     results.push(...rows);
   }
 
@@ -506,14 +507,18 @@ async function performPull(user = null,{full=false}={}) {
     // Hotfix operación: primero traemos tablas livianas. Después, las tablas pesadas
     // se consultan solo por las ubicaciones visibles/asignadas. Esto evita timeouts
     // en inventory_snapshot y group_counts cuando ya existen muchas campañas.
-    const [profiles, authorizedUsers, campaigns, locations, pendingDeletes] = await Promise.all([
+    const periodMode=import.meta.env?.VITE_ENABLE_INVENTORY_PERIODS==='true';
+    const [profiles, authorizedUsers, campaigns, pendingDeletes, periods] = await Promise.all([
       selectAll('profiles', 'id, full_name, email, role, active, created_at, updated_at'),
       selectAll('authorized_users', 'id, full_name, email, role, active, claimed_by, claimed_at, created_at, updated_at'),
       selectAll('campaigns'),
-      selectAll('campaign_locations'),
-      listPendingDeletedRecords()
+      listPendingDeletedRecords(),
+      periodMode?selectAll('inventory_periods'):Promise.resolve([])
     ]);
 
+    const activeIds=new Set(activeInventoryPeriods(periods).map(p=>p.id));
+    const activeCampaigns=periodMode?campaigns.filter(c=>activeIds.has(c.inventory_period)):campaigns;
+    const locations=periodMode?await selectAllByLocationIds('campaign_locations',activeCampaigns.map(c=>c.id),'*','campaign_id'):await selectAll('campaign_locations');
     const scopedLocations = allowedLocationsForUser(locations, user);
     const scopedLocationIds = scopedLocations.map((location) => location.id);
 
@@ -553,6 +558,10 @@ async function performLocationPull(locationId) {
   if (!isSupabaseConfigured || !locationId) return { ok: false, message: 'Supabase no está configurado.' };
 
   try {
+    if(import.meta.env?.VITE_ENABLE_INVENTORY_PERIODS==='true'){
+      const {data,error}=await supabase.from('campaign_locations').select('id,campaigns!inner(inventory_period,inventory_periods!inner(status))').eq('id',locationId).maybeSingle();
+      if(error||data?.campaigns?.inventory_periods?.status!=='active')throw Error('No se confirmó que la ubicación pertenece a un inventario activo.');
+    }
     const [snapshot, groupCounts, foundItems, pendingDeletes] = await Promise.all([
       selectAll('inventory_snapshot', '*', (query) => query.eq('location_id', locationId)),
       selectAll('group_counts', '*', (query) => query.eq('location_id', locationId)),

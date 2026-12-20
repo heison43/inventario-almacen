@@ -15,7 +15,7 @@ import EvidenceViewer from '../components/EvidenceViewer.jsx';
 
 const DEFAULT_PAGE_SIZE = 50;
 
-export default function ReconciliationPage({ selectedCampaignId,user }) {
+export default function ReconciliationPage({ selectedCampaignId,user,periodId }) {
   const [campaigns, setCampaigns] = useState([]);
   const [campaignMode, setCampaignMode] = useState(selectedCampaignId ? 'selected' : 'all');
   const [selectedCampaignIds, setSelectedCampaignIds] = useState(selectedCampaignId ? [selectedCampaignId] : []);
@@ -47,7 +47,7 @@ export default function ReconciliationPage({ selectedCampaignId,user }) {
 
   const activeCampaignIds = useMemo(() => {
     if (campaignMode === 'all') return campaigns.map((campaign) => campaign.id);
-    return selectedCampaignIds;
+    return selectedCampaignIds.filter(id=>campaigns.some(c=>c.id===id));
   }, [campaignMode, campaigns, selectedCampaignIds]);
 
   useEffect(() => {
@@ -62,7 +62,7 @@ export default function ReconciliationPage({ selectedCampaignId,user }) {
   async function loadCampaigns() {
     setLoading(true);
     try {
-      const campaignRows = await listCampaigns();
+      const campaignRows = await listCampaigns({periodId});
       setCampaigns(campaignRows);
       if (!selectedCampaignId && !selectedCampaignIds.length) setCampaignMode('all');
     } catch (error) {
@@ -103,7 +103,8 @@ export default function ReconciliationPage({ selectedCampaignId,user }) {
           rows: result.rows.map((row) => ({
             ...row,
             campaign_id: id,
-            campaign_name: campaign?.name || id
+            campaign_name: campaign?.name || id,
+            inventory_period: campaign?.inventory_period
           })),
           locations: campaignLocations
         });
@@ -145,13 +146,13 @@ export default function ReconciliationPage({ selectedCampaignId,user }) {
     setRefreshing(true);
     setMessage('Actualizando la base local desde Supabase...');
     try {
-      const pulled = await pullFromSupabase();
+      const pulled = await pullFromSupabase(user);
       if (!pulled.ok) {
         setMessage(`Aviso Supabase: ${pulled.message}`);
         return;
       }
 
-      const campaignRows = await listCampaigns();
+      const campaignRows = await listCampaigns({periodId});
       setCampaigns(campaignRows);
       // El cambio de campañas dispara una sola reconstrucción local mediante el efecto.
       setMessage('Base local actualizada correctamente.');
@@ -223,7 +224,7 @@ export default function ReconciliationPage({ selectedCampaignId,user }) {
         try{index=await listEvidenceForReconciliation(user,exportRows);}
         catch(error){warning='No se pudieron consultar todas las evidencias: '+error.message;}
       }else warning='La consulta de evidencias no está disponible para esta sesión.';
-      exportReconciliationXlsx(exportRows,undefined,index);
+      exportReconciliationXlsx(exportRows,periodId?'conciliacion-'+periodId+'.xlsx':undefined,index);
       setMessage(warning? 'Excel exportado. '+warning+' Se marcaron como No verificada, no como No.':'Excel exportado. La columna Evidencia fotográfica indica si existe un registro asociado en el servidor; no verifica los archivos de imagen ni las fotos aún pendientes de envío.');
     }catch(error){setMessage('No se pudo exportar Excel: '+error.message);}
     finally{exportLock.current=false;setExportingExcel(false);}
@@ -261,7 +262,7 @@ export default function ReconciliationPage({ selectedCampaignId,user }) {
           <button className="primary-button" onClick={exportExcelWithEvidence} disabled={exportingExcel||!selectionReady||!filteredRows.length}>
             <Download size={16} /> {exportingExcel?'Preparando Excel...':'Exportar Excel'}
           </button>
-          <button type="button" className="secondary-button" disabled={!selectionReady||!rows.length} onClick={()=>{try{exportInventoryAnalysisXlsx(rows,campaigns.filter(c=>activeCampaignIds.includes(c.id)));}catch(error){setMessage('No se pudo exportar el análisis: '+error.message);}}}><Download size={16}/> Exportar análisis</button>
+          <button type="button" className="secondary-button" disabled={!selectionReady||!rows.length} onClick={()=>{try{exportInventoryAnalysisXlsx(rows,campaigns.filter(c=>activeCampaignIds.includes(c.id)),periodId?'analisis-'+periodId+'.xlsx':undefined);}catch(error){setMessage('No se pudo exportar el análisis: '+error.message);}}}><Download size={16}/> Exportar análisis</button>
         </div>
       </div>
 

@@ -28,3 +28,13 @@ export function requireActiveInventoryPeriod(periods,id){
  if(!period)throw Error('Selecciona un inventario activo y verificado. No se reasignarán conteos anteriores.');
  return period;
 }
+
+// Undefined is the legacy mode. An empty selection in period mode must never mean all.
+export function campaignsForPeriod(campaigns,periodId){
+ if(periodId===undefined)return campaigns;
+ if(!periodId)return [];
+ return campaigns.filter(c=>c.inventory_period===periodId);
+}
+export function campaignInActivePeriod(campaign,periodId,periods){
+ return !!campaign&&!!periodId&&campaign.inventory_period===periodId&&activeInventoryPeriods(periods).some(p=>p.id===periodId);
+}

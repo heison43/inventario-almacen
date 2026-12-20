@@ -2,7 +2,7 @@ import { useEffect,useMemo,useState } from 'react';
 import { listCampaigns,listLocations,listSnapshotByCampaign,listGroupCountsByCampaign,listFoundItemsByCampaign,getPendingInventorySummary } from '../lib/db.js';
 import { summarizeCampaign } from '../lib/campaignProgress.js';
 
-export default function InventoryControlPage({onOpenReconciliation}){
+export default function InventoryControlPage({onOpenReconciliation,periodId}){
  const [reports,setReports]=useState([]);
  const [loading,setLoading]=useState(false);
  const [message,setMessage]=useState('');
@@ -12,7 +12,7 @@ export default function InventoryControlPage({onOpenReconciliation}){
  async function refresh(){
   setLoading(true);setMessage('');
   try{
-   const [campaigns,pending]=await Promise.all([listCampaigns(),getPendingInventorySummary()]);
+   const [campaigns,pending]=await Promise.all([listCampaigns({periodId}),getPendingInventorySummary()]);
    const active=campaigns.filter(c=>c.status==='activa');
    const pendingByLocation=new Map(pending.locations.map(row=>[row.id,row.pending]));
    const output=[];

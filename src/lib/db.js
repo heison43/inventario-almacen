@@ -1,4 +1,5 @@
 import { assertCountAssignment } from './groupScope.js';
+import {campaignsForPeriod} from './inventoryPeriodRules.js';
 import {startAfterSavedCount,summarizeLocationProgress} from './counterProgress.js';
 import { mayConfirmLegacyReopen } from './legacyReopenRules.js';
 import { createAccountCacheBinding } from './accountCacheRules.js';
@@ -296,10 +297,10 @@ export async function saveCampaigns(campaigns, options = {}) {
   return putMany('campaigns', campaigns, options);
 }
 
-export async function listCampaigns() {
+export async function listCampaigns({periodId}={}) {
   const db = await getDB();
   const rows = await db.getAll('campaigns');
-  return rows.sort((a, b) => String(b.created_at).localeCompare(String(a.created_at)));
+  return campaignsForPeriod(rows,periodId).sort((a, b) => String(b.created_at).localeCompare(String(a.created_at)));
 }
 
 export async function getCampaign(id) {
@@ -942,13 +943,14 @@ export async function readLocationCountBundle(campaignId,locationId) {
   return {campaign,location,snapshot,counts,found};
 }
 
-export async function readCounterDashboardLocal(){
+export async function readCounterDashboardLocal({periodId}={}){
  const db=await getDB();
  const tx=db.transaction(['campaigns','locations','snapshot','group_counts','found_items','deleted_records'],'readonly');
  const [campaigns,locations,pendingDeletes]=await Promise.all([
   tx.objectStore('campaigns').getAll(),tx.objectStore('locations').getAll(),tx.objectStore('deleted_records').index('sync_status').getAll('pending')
  ]);
- const campaignMap=new Map(campaigns.map(c=>[c.id,c]));
+ const scopedCampaigns=campaignsForPeriod(campaigns,periodId);
+ const campaignMap=new Map(scopedCampaigns.map(c=>[c.id,c]));
  const deletesByLocation=new Map();
  for(const row of pendingDeletes)if(row.location_id)deletesByLocation.set(row.location_id,(deletesByLocation.get(row.location_id)||0)+1);
  const byCampaign=new Map();
@@ -963,7 +965,7 @@ export async function readCounterDashboardLocal(){
   byCampaign.set(location.campaign_id,rows);
  }
  await tx.done;
- return campaigns.sort((a,b)=>String(b.created_at).localeCompare(String(a.created_at))).map(campaign=>({...campaign,locations:(byCampaign.get(campaign.id)||[]).sort((a,b)=>String(a.location).localeCompare(String(b.location)))}));
+ return scopedCampaigns.sort((a,b)=>String(b.created_at).localeCompare(String(a.created_at))).map(campaign=>({...campaign,locations:(byCampaign.get(campaign.id)||[]).sort((a,b)=>String(a.location).localeCompare(String(b.location)))}));
 }
 
 export async function listLocationSyncStates(locationIds = []) {

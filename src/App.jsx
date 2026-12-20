@@ -21,12 +21,15 @@ import { isSupabaseConfigured,supabase } from './lib/supabaseClient.js';
 import {offlineReopenEnabled,rememberVerifiedOfflineAccess,restoreOfflineAccess,clearOfflineGrant} from './lib/offlineAccess.js';
 import {sdkSessionIdentity,sessionChanged} from './lib/offlineAccessRules.js';
 import { pullFromSupabase, syncPendingChanges } from './lib/remoteSync.js';
+import {useInventoryScope} from './lib/useInventoryScope.js';
+import {getCampaign} from './lib/db.js';
 
 const USER_KEY = 'inventario-almacen-user';
 const PickingPage = lazy(() => import('./pages/PickingPage.jsx'));
 
 export default function App() {
   const [user, setUser] = useState(null);
+  const inventoryScope=useInventoryScope(user);
   const [view, setView] = useState('admin');
   const [countTarget, setCountTarget] = useState(null);
   const [selectedCampaignId, setSelectedCampaignId] = useState('');
@@ -220,7 +223,12 @@ export default function App() {
     setView('count');
   }
 
-  function openReconciliation(campaignId) {
+  async function openReconciliation(campaignId) {
+    if(inventoryScope.enabled){
+      const campaign=await getCampaign(campaignId);
+      if(!campaign||!inventoryScope.active.some(p=>p.id===campaign.inventory_period)){setSyncMessage('La campaña no pertenece a un inventario activo verificado.');return;}
+      inventoryScope.select(campaign.inventory_period);
+    }
     setSelectedCampaignId(campaignId);
     setView('reconciliation');
   }
@@ -229,6 +237,9 @@ export default function App() {
   if (booting) return <div className="loading-screen">Cargando Inventario Almacén...</div>;
   if (!user) return <LoginPage onLogin={handleLogin} initialError={syncMessage} />;
 
+  const scopedView=['counter','inventory-control','reconciliation'].includes(view);
+  const scopeReady=!inventoryScope.enabled||Boolean(inventoryScope.id);
+  const periodId=inventoryScope.enabled?inventoryScope.id:undefined;
   return (
     <Layout
       user={user}
@@ -241,12 +252,13 @@ export default function App() {
       onlineMode={isSupabaseConfigured}
       offlineResumed={offlineResumed}
     >
+      {inventoryScope.enabled&&scopedView&&<section className="panel-card wide-card"><label>Inventario de trabajo<select value={inventoryScope.id} onChange={e=>{inventoryScope.select(e.target.value);setSelectedCampaignId('');}} disabled={!inventoryScope.ready||syncBusy}><option value="">Selecciona un inventario activo</option>{inventoryScope.active.map(p=><option key={p.id} value={p.id}>{p.name} · {p.id}</option>)}</select></label><p>{inventoryScope.error||(inventoryScope.offline?'Inventarios de la última verificación en línea. Los conteos pendientes se conservan; el servidor comprobará el estado al sincronizar.':'Los indicadores y conteos de esta pantalla pertenecen únicamente al inventario seleccionado.')}</p></section>}
       {view === 'sync-center' && <SyncCenterPage user={user} onSync={handleSync} onFullSync={()=>handleSync(true)} syncBusy={syncBusy} lastSync={lastSync} onlineMode={isSupabaseConfigured} offlineResumed={offlineResumed} onReviewConflict={row=>setConflictDialog(row)} />}
       {conflictDialog&&<CountConflictDialog key={conflictDialog.id} user={user} row={conflictDialog} onClose={()=>setConflictDialog(null)} onResolved={async()=>{setConflictDialog(null);await handleSync();}} onRefresh={async()=>{const rows=await listGroupConflicts();setConflictDialog(rows.find(r=>r.id===conflictDialog.id)||null);}}/>}
       {view==='count-history'&&user.role==='admin'&&!offlineResumed&&<CountHistoryPage/>}
-      {view === 'inventory-control' && user.role === 'admin' && <InventoryControlPage onOpenReconciliation={openReconciliation} />}
+      {view === 'inventory-control' && user.role === 'admin' && scopeReady && <InventoryControlPage key={periodId||'legacy'} periodId={periodId} onOpenReconciliation={openReconciliation} />}
       {view === 'admin' && <AdminDashboard user={user} onOpenReconciliation={openReconciliation} />}
-      {view === 'counter' && <CounterDashboard user={user} onOpenCount={openCount} offlineResumed={offlineResumed} />}
+      {view === 'counter' && scopeReady && <CounterDashboard key={periodId||'legacy'} periodId={periodId} user={user} onOpenCount={openCount} offlineResumed={offlineResumed} />}
       {view === 'count' && countTarget && (
         <CountPage
           key={countTarget.campaignId+':'+countTarget.locationId}
@@ -255,11 +267,13 @@ export default function App() {
           campaignId={countTarget.campaignId}
           locationId={countTarget.locationId}
           selectedGroup={countTarget.group}
+          periodId={periodId}
+          activePeriods={inventoryScope.active}
           offlineResumed={offlineResumed}
           onBack={() => setView('counter')}
         />
       )}
-      {view === 'reconciliation' && <ReconciliationPage user={user} selectedCampaignId={selectedCampaignId} />}
+      {view === 'reconciliation' && scopeReady && <ReconciliationPage key={periodId||'legacy'} periodId={periodId} user={user} selectedCampaignId={selectedCampaignId} />}
       {view === 'photo-gallery' && user.role==='admin' && photoRemoteEnabled && <EvidenceGalleryPage user={user}/>}
       {view === 'quick-lookup' && <QuickLookupPage user={user} />}
       {view === 'reference-inventory' && <ReferenceInventoryPage user={user} />}

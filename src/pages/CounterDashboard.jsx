@@ -16,11 +16,11 @@ function groupClass(group) {
   return match ? `group-${match[1]}` : 'group-none';
 }
 
-export default function CounterDashboard({ user, onOpenCount, offlineResumed=false }) {
+export default function CounterDashboard({ user, onOpenCount, offlineResumed=false,periodId }) {
   const [campaigns, setCampaigns] = useState([]);
   const refreshRequest=useRef(0);
   const [counters, setCounters] = useState([]);
-  const filterKey=FILTER_STORAGE_KEY+':'+String(user.id||user.email||'local');
+  const filterKey=FILTER_STORAGE_KEY+':'+String(user.id||user.email||'local')+(periodId?':'+periodId:'');
   const savedFilters = (() => {
     try {
       return JSON.parse(localStorage.getItem(filterKey) || '{}');
@@ -68,7 +68,7 @@ export default function CounterDashboard({ user, onOpenCount, offlineResumed=fal
         remoteMessage=pulled.ok?pulled.message:'Aviso Supabase: '+pulled.message;
       }
       const [rows,counterRows]=await Promise.all([
-        readCounterDashboardLocal(),
+        readCounterDashboardLocal({periodId}),
         isAdmin?listAppUsers('contador',{seedDefaults:!isSupabaseConfigured}):Promise.resolve([])
       ]);
       if(request!==refreshRequest.current)return;
