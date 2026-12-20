@@ -4,6 +4,7 @@ on:
   push:
     branches:
       - feature/inventario-general-2027
+      - release/inventario-2027
   workflow_dispatch:
 
 permissions:
@@ -15,7 +16,7 @@ concurrency:
 
 jobs:
   closure-guard:
-    if: github.ref == 'refs/heads/feature/inventario-general-2027'
+    if: github.ref == 'refs/heads/feature/inventario-general-2027' || github.ref == 'refs/heads/release/inventario-2027'
     runs-on: ubuntu-latest
     timeout-minutes: 10
     services:
@@ -39,3 +40,9 @@ jobs:
             echo "Validando $file"
             docker exec -i "$DB_CONTAINER" psql -U postgres -d postgres -v ON_ERROR_STOP=1 < "$file"
           done
+          if [ "$GITHUB_REF" = 'refs/heads/release/inventario-2027' ]; then
+            for file in tests/sql/period-fixture.sql supabase/migration_v30_inventory_periods.sql tests/sql/inventory-periods.sql; do
+              echo "Validando $file"
+              docker exec -i "$DB_CONTAINER" psql -U postgres -d postgres -v ON_ERROR_STOP=1 < "$file"
+            done
+          fi
