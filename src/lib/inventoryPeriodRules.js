@@ -1,7 +1,6 @@
 export const CYCLE_CATEGORIES=[
  {value:'high_value',label:'Materiales de alto valor'},
  {value:'high_rotation',label:'Materiales de alta rotación'},
- {value:'abc',label:'Clasificación ABC'},
  {value:'random',label:'Muestreo aleatorio'},
  {value:'category',label:'Categoría de materiales'},
  {value:'zone',label:'Zona o almacén'},
@@ -57,4 +56,16 @@ export function partitionPendingQueue(queue,scope){
   for(const row of queue[key]||[])(scope.permits(row.campaign_id)?ready:held)[key].push(row);
  }
  return {ready,held,totalHeld:Object.values(held).reduce((sum,rows)=>sum+rows.length,0)};
+}
+
+// A backup may only recover a campaign that still belongs to its original
+// active exercise in both local and remotely verified data.
+export function backupCampaignMatches(source,local,scope){
+ return Boolean(source?.id&&source.id===local?.id&&source.inventory_period&&source.inventory_period===local.inventory_period&&scope?.permits(local.id));
+}
+export function visibleLookupCampaigns(campaigns,periods,role){
+ const active=new Set(activeInventoryPeriods(periods).map(p=>p.id));
+ // Never expose system quantities through the normal quick lookup to a
+ // counter participating in a blind active campaign.
+ return campaigns.filter(c=>role==='admin'||!(c.blind_count&&active.has(c.inventory_period)));
 }

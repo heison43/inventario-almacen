@@ -6,6 +6,7 @@ import { createOperationalBackup, getPendingInventorySummary, listGroupConflicts
 
 import { inspectBackup, compareBackupCounts } from '../lib/backupInspection.js';
 import { getCurrentProfile } from '../lib/authService.js';
+import {periodLookupEnabled,verifyBackupRecoveryScope} from '../lib/periodLookup.js';
 
 
 const LABELS = {
@@ -83,10 +84,11 @@ export default function SyncCenterPage({ user, onSync, onFullSync, syncBusy, las
     try {
       const profile=await getCurrentProfile();
       if(!profile || profile.role!=='admin' || profile.id!==user.id) throw new Error('No se pudo validar la sesión administrativa.');
-      const report=await recoverMissingGroupCounts(inspection.backup,profile);
+      const writeScope=periodLookupEnabled?await verifyBackupRecoveryScope(profile,inspection.backup):undefined;
+      const report=await recoverMissingGroupCounts(inspection.backup,profile,{writeScope});
       const comparison=compareBackupCounts(inspection.backup,await listLocalGroupCountsForInspection());
       setInspection(previous=>previous?{...previous,comparison}:null);
-      setMessage('Recuperación local: '+report.recovered+' añadidos, '+report.existing+' existentes sin modificar, '+report.unavailable+' sin base o ubicación abierta, '+report.invalid+' inválidos. Revisa los recuperados antes de sincronizar. No se modificó Supabase.');
+      setMessage('Recuperación local: '+report.recovered+' añadidos, '+report.existing+' existentes sin modificar, '+report.unavailable+' sin base, ubicación abierta o período verificado, '+report.invalid+' inválidos. Revisa los recuperados antes de sincronizar. No se modificó Supabase.');
       await refresh();
     } catch(error){setMessage('No se completó la recuperación: '+error.message);}
     finally{setRecovering(false);}

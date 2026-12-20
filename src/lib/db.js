@@ -1,5 +1,5 @@
 import { assertCountAssignment } from './groupScope.js';
-import {campaignsForPeriod} from './inventoryPeriodRules.js';
+import {campaignsForPeriod,backupCampaignMatches} from './inventoryPeriodRules.js';
 import {startAfterSavedCount,summarizeLocationProgress} from './counterProgress.js';
 import { mayConfirmLegacyReopen } from './legacyReopenRules.js';
 import { createAccountCacheBinding } from './accountCacheRules.js';
@@ -1092,9 +1092,12 @@ export async function getPendingInventorySummary() {
 
 // Recuperación conservadora: únicamente conteos pendientes ausentes, con base
 // ya descargada y ubicación abierta. Nunca reemplaza filas ni reabre ubicaciones.
-export async function recoverMissingGroupCounts(backup,user) {
+export async function recoverMissingGroupCounts(backup,user,{writeScope}={}) {
   if(user?.role !== 'admin' || !user.email) throw new Error('Se requiere administrador.');
   inspectBackup(backup);
+  const periodMode=env.VITE_ENABLE_INVENTORY_PERIODS==='true';
+  if(periodMode&&(!writeScope||backup.projectUrl!==String(env.VITE_SUPABASE_URL||'').replace(/\/$/,'')))throw Error('El respaldo requiere verificación del proyecto y período.');
+  const sourceCampaigns=new Map(backup.stores.campaigns.map(c=>[c.id,c]));
   const candidates=backup.stores.group_counts.filter(row=>row.sync_status==='pending');
   if(candidates.length>10000) throw new Error('El respaldo contiene más de 10.000 conteos pendientes. Solicita revisión técnica.');
   const db=await getDB();
@@ -1109,6 +1112,7 @@ export async function recoverMissingGroupCounts(backup,user) {
       const loc=await tx.objectStore('locations').get(source.location_id);
       const campaign=await tx.objectStore('campaigns').get(source.campaign_id);
       if(!loc||!campaign||campaign.status!=='activa'||locationIsClosed(loc)||loc.campaign_id!==campaign.id){report.unavailable++;continue;}
+      if(periodMode&&!backupCampaignMatches(sourceCampaigns.get(campaign.id),campaign,writeScope)){report.unavailable++;continue;}
       if(!baseByLocation.has(loc.id)){
         const snapshots=await tx.objectStore('snapshot').index('location_id').getAll(loc.id);
         const byId=new Map();
@@ -1162,6 +1166,7 @@ export async function createOperationalBackup() {
     format: 'inventario-almacen-operational-backup',
     version: 1,
     databaseVersion: DB_VERSION,
+    projectUrl:String(env.VITE_SUPABASE_URL||'').replace(/\/$/,''),
     exportedAt: new Date().toISOString(),
     stores: Object.fromEntries(OPERATIONAL_STORES.map((name, index) => [name, rows[index]]))
   };

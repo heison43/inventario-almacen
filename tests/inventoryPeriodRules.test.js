@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {validateCycleDraft,activeInventoryPeriods,requireActiveInventoryPeriod,campaignsForPeriod,campaignInActivePeriod,makeActiveWriteScope,partitionPendingQueue} from '../src/lib/inventoryPeriodRules.js';
+import {validateCycleDraft,activeInventoryPeriods,requireActiveInventoryPeriod,campaignsForPeriod,campaignInActivePeriod,makeActiveWriteScope,partitionPendingQueue,backupCampaignMatches,visibleLookupCampaigns} from '../src/lib/inventoryPeriodRules.js';
 test('valid cycle draft uses only accepted input fields; identity and state belong to server',()=>{
  const value=validateCycleDraft({name:'  Alto valor  ',category:'high_value',cut_date:'2026-12-21',notes:'  Piloto  ',id:'2026',kind:'general',status:'archived'});
  assert.deepEqual(value,{name:'Alto valor',category:'high_value',cut_date:'2026-12-21',notes:'Piloto'});
@@ -35,4 +35,18 @@ test('cola protege históricos, huérfanos y desajustes de período; permite otr
  assert.equal(scope.permits('new',{newImport:true}),true);assert.equal(scope.permits('new'),false);
  scope.confirmImport(local[5]);assert.equal(scope.permits('new'),true);
  assert.equal(scope.permits('wrong',{newImport:true}),false);assert.equal(scope.permits('legacy',{newImport:true}),false);
+});
+test('ABC is unavailable for new cycle creation',()=>{assert.throws(()=>validateCycleDraft({name:'ABC fixture',category:'abc',cut_date:'2026-12-19'}),/clasificación/);});
+test('backup recovery requires exact original active period',()=>{
+ const local={id:'c',inventory_period:'C1'},scope={permits:id=>id==='c'};
+ assert.equal(backupCampaignMatches(local,local,scope),true);
+ assert.equal(backupCampaignMatches({...local,inventory_period:'C2'},local,scope),false);
+ assert.equal(backupCampaignMatches({id:'c'},local,scope),false);
+ assert.equal(backupCampaignMatches(local,local,{permits:()=>false}),false);
+});
+test('normal counter lookup hides active blind campaigns, not archived ones',()=>{
+ const periods=[{id:'C1',status:'active',kind:'cyclic'},{id:'2026',status:'archived',kind:'general'}];
+ const campaigns=[{id:'a',inventory_period:'C1',blind_count:true},{id:'b',inventory_period:'2026',blind_count:true},{id:'c',inventory_period:'C1',blind_count:false}];
+ assert.deepEqual(visibleLookupCampaigns(campaigns,periods,'contador').map(c=>c.id),['b','c']);
+ assert.deepEqual(visibleLookupCampaigns(campaigns,periods,'admin'),campaigns);
 });

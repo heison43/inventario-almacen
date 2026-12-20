@@ -3,9 +3,9 @@ import {supabase,isSupabaseConfigured} from './supabaseClient.js';
 import {getCurrentProfile} from './authService.js';
 import {buildMaterialLookupFromRows,buildReconciliationWorkbook} from './reconciliation.js';
 import {summarizeByPeriodAndUnit} from './periodLookupRules.js';
-import {validateCycleDraft} from './inventoryPeriodRules.js';
+import {validateCycleDraft,visibleLookupCampaigns,makeActiveWriteScope} from './inventoryPeriodRules.js';
 import {validatePeriodTransition,assertLocalCloseReady} from './periodLifecycleRules.js';
-import {getPendingInventorySummary,listGroupConflicts} from './db.js';
+import {getPendingInventorySummary,listGroupConflicts,listCampaigns} from './db.js';
 import {listOwnerEvidence} from './photoEvidence.js';
 import {photoWasConfirmed} from './photoRemoteRules.js';
 
@@ -55,14 +55,15 @@ export async function queryInventoryPeriods(user,materialCode,selected='all'){
  const all=[...snapshots,...groupCounts,...foundItems];
  const campaigns=await rowsByIds('campaigns',[...new Set(all.map(r=>r.campaign_id).filter(Boolean))]);
  const known=new Set(periods.map(p=>p.id));
- const allowed=new Set(campaigns.filter(c=>known.has(c.inventory_period)&&(selected==='all'||c.inventory_period===selected)).map(c=>c.id));
+ const visibleCampaigns=visibleLookupCampaigns(campaigns,periods,user.role);
+ const allowed=new Set(visibleCampaigns.filter(c=>known.has(c.inventory_period)&&(selected==='all'||c.inventory_period===selected)).map(c=>c.id));
  const scope=rows=>rows.filter(r=>allowed.has(r.campaign_id));
  const locations=await rowsByIds('campaign_locations',[...new Set(scope(all).map(r=>r.location_id).filter(Boolean))]);
  const visibleLocations=new Set(locations.map(l=>l.id));
  const visible=rows=>scope(rows).filter(r=>r.location_id?visibleLocations.has(r.location_id):user.role==='admin');
  const result=buildMaterialLookupFromRows({snapshots:visible(snapshots),groupCounts:visible(groupCounts),foundItems:visible(foundItems),locations,campaigns});
  await verifiedUser(user);
- return {rows:result.rows,periods,summary:summarizeByPeriodAndUnit(result.rows,periods)};
+ return {rows:result.rows,periods,summary:summarizeByPeriodAndUnit(result.rows,periods),blindExcluded:campaigns.length-visibleCampaigns.length};
 }
 export function exportPeriodLookup(result,code){
  const workbook=buildReconciliationWorkbook(result.rows);
@@ -101,4 +102,13 @@ export async function listPeriodHistory(user){
  await verifiedUser(user);
  if(user.role!=='admin')throw Error('Se requiere administrador.');
  return allRows('inventory_period_history',q=>q);
+}
+
+export async function verifyBackupRecoveryScope(user,backup){
+ await verifiedUser(user);
+ if(user.role!=='admin')throw Error('Se requiere administrador.');
+ const [periods,local,remote]=await Promise.all([listInventoryPeriods(user),listCampaigns(),allRows('campaigns',q=>q)]);
+ const scope=makeActiveWriteScope(periods,local,remote);
+ if(backup.projectUrl!==String(import.meta.env.VITE_SUPABASE_URL||'').replace(/\/$/,''))throw Error('El respaldo no identifica este proyecto. Conserva el archivo y solicita revisión administrativa.');
+ return scope;
 }
