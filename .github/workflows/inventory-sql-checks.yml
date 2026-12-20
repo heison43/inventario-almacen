@@ -46,3 +46,38 @@ jobs:
               docker exec -i "$DB_CONTAINER" psql -U postgres -d postgres -v ON_ERROR_STOP=1 < "$file"
             done
           fi
+
+  legacy-upgrade:
+    if: github.ref == 'refs/heads/release/inventario-2027'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    services:
+      postgres:
+        image: postgres:16
+        env:
+          POSTGRES_PASSWORD: inventory-test-only
+        options: >-
+          --health-cmd "pg_isready -U postgres"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
+    steps:
+      - uses: actions/checkout@v4
+      - name: Ensayar actualización de esquema anterior con registros existentes
+        env:
+          DB_CONTAINER: ${{ job.services.postgres.id }}
+        run: |
+          set -euo pipefail
+          run_sql() { docker exec -i "$DB_CONTAINER" psql -X -U postgres -d postgres -v ON_ERROR_STOP=1 < "$1"; }
+          for file in tests/sql/auth-fixture.sql tests/sql/storage-fixture.sql supabase/schema.sql supabase/migration_v8_export_finish_zone_cards.sql supabase/migration_v10_plantilla_oficial.sql supabase/migration_v20_counter_found_locations.sql supabase/migration_v23_review_differences.sql supabase/migration_v24_multilocation_counter_review.sql tests/sql/legacy-upgrade-fixture.sql; do
+            run_sql "$file"
+          done
+          docker exec -i "$DB_CONTAINER" psql -X -qAt -U postgres -d postgres -v ON_ERROR_STOP=1 < docs/sql/release-preflight.sql > /tmp/history-before.txt
+          for file in docs/sql/preparacion-permisos-pruebas.sql docs/sql/propuesta-conteo-ciego.sql docs/sql/propuesta-equipos-inventario.sql docs/sql/propuesta-evidencias-privadas.sql docs/sql/propuesta-conciliacion-unidades.sql docs/sql/propuesta-proteccion-cierre.sql supabase/migration_v25_count_audit.sql supabase/migration_v26_count_device.sql supabase/migration_v27_material_catalog.sql supabase/migration_v28_location_reopen_audit.sql supabase/migration_v29_snapshot_manifest.sql supabase/migration_v30_inventory_periods.sql supabase/migration_v31_review_recount_atomic.sql supabase/migration_v32_period_close_readiness.sql supabase/migration_v33_review_wms_atomic.sql supabase/migration_v34_period_lifecycle.sql supabase/migration_v35_cycle_categories.sql; do
+            echo "Ensayando $file"
+            run_sql "$file"
+          done
+          docker exec -i "$DB_CONTAINER" psql -X -qAt -U postgres -d postgres -v ON_ERROR_STOP=1 < docs/sql/release-preflight.sql > /tmp/history-after.txt
+          diff -u /tmp/history-before.txt /tmp/history-after.txt
+          run_sql tests/sql/legacy-upgrade-verify.sql
+          echo "Las diez huellas y cantidades de registros históricos coinciden."
