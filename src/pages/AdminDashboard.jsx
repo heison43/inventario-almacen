@@ -1,4 +1,6 @@
 import MaterialCatalogPanel from '../components/MaterialCatalogPanel.jsx';
+import InventoryPeriodsPanel from '../components/InventoryPeriodsPanel.jsx';
+import {periodLookupEnabled} from '../lib/periodLookup.js';
 import { FileSpreadsheet, RefreshCw, Trash2, UsersRound } from 'lucide-react';
 import { useEffect, useMemo, useState } from 'react';
 import { listAppUsers, listCampaigns, listLocations, getLocation, readPendingCountQueue, saveLocations, updateLocation, updateLocationsBulk } from '../lib/db.js';
@@ -321,6 +323,7 @@ export default function AdminDashboard({ user, onOpenReconciliation }) {
 
   return (
     <div className="page-grid admin-campaign-page">
+      {periodLookupEnabled&&user?.role==='admin'&&<InventoryPeriodsPanel user={user}/>}
       {isSupabaseConfigured&&<section className="panel-card"><MaterialCatalogPanel admin/></section>}
       <section className="panel-card wide-card">
         <div className="section-title">

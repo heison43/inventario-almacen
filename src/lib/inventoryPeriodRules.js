@@ -1,0 +1,30 @@
+export const CYCLE_CATEGORIES=[
+ {value:'high_value',label:'Materiales de alto valor'},
+ {value:'high_rotation',label:'Materiales de alta rotación'},
+ {value:'abc',label:'Clasificación ABC'},
+ {value:'random',label:'Muestreo aleatorio'},
+ {value:'category',label:'Categoría de materiales'},
+ {value:'zone',label:'Zona o almacén'},
+ {value:'custom',label:'Personalizado'}
+];
+export function validateCycleDraft(input){
+ const name=String(input?.name??'').trim(),category=String(input?.category??''),notes=String(input?.notes??'').trim(),cut_date=String(input?.cut_date??'');
+ if(name.length<3||name.length>160)throw Error('Ingresa un nombre entre 3 y 160 caracteres.');
+ if(!CYCLE_CATEGORIES.some(c=>c.value===category))throw Error('Selecciona una clasificación válida.');
+ if(notes.length>1000)throw Error('Las observaciones no deben exceder 1000 caracteres.');
+ if(!/^\d{4}-\d{2}-\d{2}$/.test(cut_date))throw Error('Selecciona una fecha de corte.');
+ const date=new Date(cut_date+'T00:00:00Z');
+ if(!Number.isFinite(date.valueOf())||date.toISOString().slice(0,10)!==cut_date)throw Error('La fecha de corte no es válida.');
+ return {name,category,notes,cut_date};
+}
+export function periodLabel(period){
+ return period?.name||period?.id||'Inventario no identificado';
+}
+export function activeInventoryPeriods(periods){
+ return periods.filter(p=>p.status==='active'&&['cyclic','general'].includes(p.kind));
+}
+export function requireActiveInventoryPeriod(periods,id){
+ const period=activeInventoryPeriods(periods).find(p=>p.id===id);
+ if(!period)throw Error('Selecciona un inventario activo y verificado. No se reasignarán conteos anteriores.');
+ return period;
+}

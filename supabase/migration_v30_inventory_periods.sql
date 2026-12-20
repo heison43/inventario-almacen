@@ -12,13 +12,13 @@ create table public.inventory_periods (
  status text not null default 'active' check(status in ('archived','active','planned')),
  created_at timestamptz not null default now(),
  created_by uuid default auth.uid(),
- check ((kind='cyclic' and category is not null and cut_date is not null) or (kind='general' and category is null))
+ check ((kind='cyclic' and category is not null and (status='planned' or cut_date is not null)) or (kind='general' and category is null))
 );
 -- Several cyclic inventories may run concurrently. At most one general inventory is active.
 create unique index inventory_one_active_general on public.inventory_periods(kind) where status='active' and kind='general';
 insert into public.inventory_periods(id,name,kind,category,cut_date,status) values
  ('2026','Inventario general 2026','general',null,null,'archived'),
- ('CICLICO-2026-001','Inventario cíclico 001 — Preparación inventario general','cyclic','custom',nullif('2026-12-19','')::date,'active'),
+ ('CICLICO-2026-001','Inventario cíclico 001 — Preparación inventario general','cyclic','custom',null,'planned'),
  ('2027','Inventario general 2027','general',null,null,'planned');
 alter table public.inventory_periods enable row level security;
 revoke all on public.inventory_periods from public,anon,authenticated;

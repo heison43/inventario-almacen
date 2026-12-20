@@ -3,6 +3,7 @@ import {supabase,isSupabaseConfigured} from './supabaseClient.js';
 import {getCurrentProfile} from './authService.js';
 import {buildMaterialLookupFromRows,buildReconciliationWorkbook} from './reconciliation.js';
 import {summarizeByPeriodAndUnit} from './periodLookupRules.js';
+import {validateCycleDraft} from './inventoryPeriodRules.js';
 
 export const periodLookupEnabled=import.meta.env.VITE_ENABLE_INVENTORY_PERIODS==='true'&&isSupabaseConfigured;
 const pageSize=500;
@@ -28,6 +29,16 @@ export async function listInventoryPeriods(user){
  await verifiedUser(user);
  return allRows('inventory_periods',q=>q);
 }
+export async function createCyclicInventory(user,draft){
+ await verifiedUser(user);
+ if(user.role!=='admin')throw Error('Solo un administrador puede crear inventarios cíclicos.');
+ const payload=validateCycleDraft(draft);
+ const {data,error}=await supabase.from('inventory_periods').insert(payload).select('*').single();
+ if(error)throw Error(error.message);
+ if(!data?.id||data.kind!=='cyclic'||data.status!=='active')throw Error('No se confirmó la creación del inventario. Actualiza el listado antes de reintentar.');
+ return data;
+}
+
 export async function queryInventoryPeriods(user,materialCode,selected='all'){
  await verifiedUser(user);
  const code=String(materialCode||'').trim();

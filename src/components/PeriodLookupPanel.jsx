@@ -23,7 +23,7 @@ export default function PeriodLookupPanel({user}){
   <p>Consulta en línea, solo lectura. Los resultados corresponden al servidor y a tus permisos; no se mezclan con los conteos pendientes del dispositivo.</p>
   <form className="quick-search-box" onSubmit={search}>
    <label>Código exacto<input value={code} onChange={e=>{setCode(e.target.value);setResult(null);}} disabled={busy}/></label>
-   <label>Período<select value={period} onChange={e=>{setPeriod(e.target.value);setResult(null);}} disabled={busy}><option value="all">Todos los períodos</option>{periods.map(p=><option key={p.id} value={p.id}>{p.name}{p.status==='archived'?' · Histórico':''}</option>)}</select></label>
+   <label>Período<select value={period} onChange={e=>{setPeriod(e.target.value);setResult(null);}} disabled={busy}><option value="all">Todos los períodos</option>{periods.map(p=><option key={p.id} value={p.id}>{p.name} · {p.kind==='cyclic'?'Cíclico':'General'}{p.cut_date?' · '+p.cut_date:''}{p.status==='archived'?' · Histórico':p.status==='planned'?' · Programado':''}</option>)}</select></label>
    <button type="submit" className="primary-button" disabled={busy||!code.trim()||!periods.length}>{busy?'Consultando...':'Buscar código'}</button>
    <button type="button" className="secondary-button" disabled={!result?.rows.length||busy} onClick={()=>{try{exportPeriodLookup(result,searched);}catch(e){setError(e.message);}}}>Exportar consulta</button>
   </form>

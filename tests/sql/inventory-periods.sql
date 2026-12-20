@@ -4,7 +4,8 @@ begin
  if (select inventory_period from public.campaigns where id='period-legacy') is distinct from '2026' then raise exception 'Legacy period not classified';end if;
  if (select status from public.campaigns where id='period-legacy') is distinct from 'activa' then raise exception 'Legacy status altered';end if;
  if (select inventory_period from public.review_batches where id='period-legacy-r') is distinct from '2026' then raise exception 'Legacy review not classified';end if;
- if (select count(*) from public.inventory_periods where status='active')<>1 then raise exception 'Expected one active period';end if;
+ if (select count(*) from public.inventory_periods where status='active')<>0 then raise exception 'No exercise should be active before coordinated cutover';end if;
+ update public.inventory_periods set status='active',cut_date=current_date where id='CICLICO-2026-001';
  begin
   update public.campaigns set name='altered' where id='period-legacy';raise exception 'Legacy edit not blocked';
  exception when check_violation then null;end;
