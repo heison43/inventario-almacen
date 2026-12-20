@@ -113,3 +113,14 @@ test('reconciliación de base verificada elimina solo filas sincronizadas y cons
  assert.equal((await listSnapshotByLocation(location.id)).length,0);
  assert.equal((await listSnapshotByLocation(pendingLocation.id))[0].system_qty,5);
 });
+
+test('la asociación del inventario se conserva en la campaña local y su respaldo',async()=>{
+ const campaign={id:'scope-cyclic-local',inventory_period:'CICLICO-2026-X',name:'Ciclo fixture',warehouse:'H',zone:'Z',status:'activa'};
+ const location={id:'scope-cyclic-location',campaign_id:campaign.id,warehouse:'H',zone:'Z',location:'L',location_key:'scope-cyclic-key',status:'pendiente'};
+ const item={id:'scope-cyclic-snapshot',campaign_id:campaign.id,location_id:location.id,warehouse:'H',zone:'Z',location:'L',material_code:'001',unit:'EA',system_qty:5};
+ await saveCampaignBundleLocal({campaign,locations:[location],snapshotItems:[item]});
+ const bundle=await readLocationCountBundle(campaign.id,location.id);
+ assert.equal(bundle.campaign.inventory_period,campaign.inventory_period);
+ const backup=await createOperationalBackup();
+ assert.ok(JSON.stringify(backup).includes(campaign.inventory_period));
+});

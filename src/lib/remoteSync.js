@@ -259,6 +259,8 @@ export async function pushCampaignBundle({ campaign, locations, snapshotItems })
   if (!isSupabaseConfigured) return { ok: false, message: 'Supabase no está configurado.' };
 
   try {
+    // Do not infer or assign a period to a pre-existing pending import.
+    if(import.meta.env?.VITE_ENABLE_INVENTORY_PERIODS==='true'&&!campaign?.inventory_period)throw Error('La campaña pendiente no tiene inventario identificado. Conserva el respaldo y solicita revisión; no se reasignará automáticamente.');
     if(locations.some(row=>!isInitialImportLocation(row))){
       const pending=await recoverAssignedImport({campaign,locations,snapshotItems});
       return {ok:true,message:'Base original verificada en Supabase. '+pending+' ubicaciones conservadas para sincronizar sus asignaciones o estados.'};

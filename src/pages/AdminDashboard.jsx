@@ -1,6 +1,7 @@
 import MaterialCatalogPanel from '../components/MaterialCatalogPanel.jsx';
 import InventoryPeriodsPanel from '../components/InventoryPeriodsPanel.jsx';
-import {periodLookupEnabled} from '../lib/periodLookup.js';
+import {periodLookupEnabled,listInventoryPeriods} from '../lib/periodLookup.js';
+import {activeInventoryPeriods,requireActiveInventoryPeriod} from '../lib/inventoryPeriodRules.js';
 import { FileSpreadsheet, RefreshCw, Trash2, UsersRound } from 'lucide-react';
 import { useEffect, useMemo, useState } from 'react';
 import { listAppUsers, listCampaigns, listLocations, getLocation, readPendingCountQueue, saveLocations, updateLocation, updateLocationsBulk } from '../lib/db.js';
@@ -33,6 +34,18 @@ function FieldSelector({ field, mapping, setMapping, columns }) {
 
 export default function AdminDashboard({ user, onOpenReconciliation }) {
   const [campaigns, setCampaigns] = useState([]);
+  const [periods,setPeriods]=useState([]);
+  const [periodId,setPeriodId]=useState('');
+  const [periodsVerified,setPeriodsVerified]=useState(false);
+  const availablePeriods=useMemo(()=>activeInventoryPeriods(periods),[periods]);
+  const visibleCampaigns=useMemo(()=>periodLookupEnabled?campaigns.filter(c=>periodsVerified&&availablePeriods.some(p=>p.id===periodId)&&c.inventory_period===periodId):campaigns,[campaigns,periodId,availablePeriods,periodsVerified]);
+  async function refreshPeriods(){
+    if(!periodLookupEnabled)return;
+    setPeriodsVerified(false);
+    try{const rows=await listInventoryPeriods(user);setPeriods(rows);setPeriodId(old=>activeInventoryPeriods(rows).some(p=>p.id===old)?old:'');setPeriodsVerified(true);}
+    catch(error){setMessage('No se verificaron los inventarios activos: '+error.message);}
+  }
+  useEffect(()=>{if(periodLookupEnabled)refreshPeriods();},[user?.id]);
   const [counters, setCounters] = useState([]);
   const [fileInfo, setFileInfo] = useState(null);
   const [mapping, setMapping] = useState({});
@@ -117,13 +130,18 @@ export default function AdminDashboard({ user, onOpenReconciliation }) {
       return;
     }
     let cutDateISO=null;
+    const selectedPeriod=periodId;
+    if(periodLookupEnabled&&(!periodsVerified||!selectedPeriod)){setMessage('Selecciona un inventario activo y verificado.');return;}
     try { cutDateISO = parseCutDate(cutDate); }
     catch(error) { setMessage(error.message); return; }
     setLoading(true);
     setMessage('Creando campaña y consolidando información...');
     try {
+      if(periodLookupEnabled){const verified=await listInventoryPeriods(user);requireActiveInventoryPeriod(verified,selectedPeriod);}
       const result = await createCampaignFromRows({
         campaignName,
+        inventoryPeriod:periodLookupEnabled?selectedPeriod:null,
+        requireInventoryPeriod:periodLookupEnabled,
         defaultWarehouse: warehouse,
         defaultZone: zone,
         filterByDefaultZone: filterByZone,
@@ -323,7 +341,7 @@ export default function AdminDashboard({ user, onOpenReconciliation }) {
 
   return (
     <div className="page-grid admin-campaign-page">
-      {periodLookupEnabled&&user?.role==='admin'&&<InventoryPeriodsPanel user={user}/>}
+      {periodLookupEnabled&&user?.role==='admin'&&<InventoryPeriodsPanel user={user} onChange={refreshPeriods}/>}
       {isSupabaseConfigured&&<section className="panel-card"><MaterialCatalogPanel admin/></section>}
       <section className="panel-card wide-card">
         <div className="section-title">
@@ -336,6 +354,7 @@ export default function AdminDashboard({ user, onOpenReconciliation }) {
           </button>
         </div>
 
+        {periodLookupEnabled&&<label>Inventario de destino<select value={periodId} onChange={e=>setPeriodId(e.target.value)} disabled={loading||!periodsVerified}><option value="">Selecciona un inventario activo</option>{availablePeriods.map(p=><option key={p.id} value={p.id}>{p.name} · {p.id}</option>)}</select><small>Las nuevas campañas se asocian exclusivamente al inventario seleccionado. No se modifica el histórico.</small></label>}
         <div className="form-grid three-cols">
           <label>
             Nombre de campaña
@@ -401,7 +420,7 @@ export default function AdminDashboard({ user, onOpenReconciliation }) {
                 ))}
               </div>
             </details>
-            <button className="primary-button" disabled={loading} onClick={importCampaign}>
+            <button className="primary-button" disabled={loading||(periodLookupEnabled&&(!periodsVerified||!periodId))} onClick={importCampaign}>
               Crear campaña con este archivo
             </button>
           </div>
@@ -422,7 +441,7 @@ export default function AdminDashboard({ user, onOpenReconciliation }) {
         </div>
 
         <div className="campaign-admin-list">
-          {campaigns.map((campaign) => (
+          {visibleCampaigns.map((campaign) => (
             <article key={campaign.id} className="campaign-card admin-campaign-card">
               <div className="campaign-card-head">
                 <div>
@@ -563,7 +582,7 @@ export default function AdminDashboard({ user, onOpenReconciliation }) {
               </details>
             </article>
           ))}
-          {!campaigns.length && <div className="empty-state">Aún no hay campañas cargadas.</div>}
+          {!visibleCampaigns.length && <div className="empty-state">{periodLookupEnabled&&!periodId?'Selecciona un inventario activo para consultar sus campañas.':'Aún no hay campañas cargadas en este inventario.'}</div>}
         </div>
       </section>
     </div>

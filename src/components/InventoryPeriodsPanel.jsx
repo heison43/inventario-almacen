@@ -5,7 +5,7 @@ import {CYCLE_CATEGORIES,validateCycleDraft} from '../lib/inventoryPeriodRules.j
 const initial={name:'',category:'',cut_date:'',notes:''};
 const states={planned:'Programado',active:'Activo',archived:'Histórico'};
 const labels=Object.fromEntries(CYCLE_CATEGORIES.map(c=>[c.value,c.label]));
-export default function InventoryPeriodsPanel({user}){
+export default function InventoryPeriodsPanel({user,onChange}){
  const [periods,setPeriods]=useState([]),[draft,setDraft]=useState(initial),[busy,setBusy]=useState(false),[message,setMessage]=useState(''),[loaded,setLoaded]=useState(false);
  const lock=useRef(false),generation=useRef(0);
  async function refresh(){
@@ -27,14 +27,15 @@ export default function InventoryPeriodsPanel({user}){
    const row=await createCyclicInventory(user,values);
    if(token!==generation.current)return;
    setDraft(initial);setPeriods(previous=>[...previous.filter(p=>p.id!==row.id),row]);
-   setMessage('Inventario creado: '+row.id+'. Conserva su identificación para asociar campañas.');
+   setMessage('Inventario creado: '+row.id+'. Selecciónalo en el formulario de campañas.');
+   onChange?.();
   }catch(e){
    if(token===generation.current){setLoaded(false);setMessage('No se confirmó la creación: '+e.message+'. Actualiza el listado antes de repetir.');}
   }finally{lock.current=false;if(token===generation.current)setBusy(false);}
  }
  const field=(key,value)=>setDraft(old=>({...old,[key]:value}));
  return <section className="panel-card wide-card">
-  <div className="section-title"><div><h2>Inventarios generales y cíclicos</h2><p>Cada ejercicio tiene un identificador propio. Los conteos históricos no se mezclan con los nuevos.</p></div><button type="button" className="secondary-button" disabled={busy} onClick={refresh}>Actualizar inventarios</button></div>
+  <div className="section-title"><div><h2>Inventarios generales y cíclicos</h2><p>Cada ejercicio tiene un identificador propio. Los conteos históricos no se mezclan con los nuevos.</p></div><button type="button" className="secondary-button" disabled={busy} onClick={()=>{refresh();onChange?.();}}>Actualizar inventarios</button></div>
   <div className="info-box">La fecha de corte identifica el ejercicio. La base de cada campaña conserva su propia fecha y hora de corte. El cierre y la activación de períodos programados requieren un procedimiento coordinado.</div>
   {message&&<div role="status" className="info-box">{message}</div>}
   <div className="responsive-table horizontal-scroll-area"><table><thead><tr><th>Identificador</th><th>Inventario</th><th>Tipo</th><th>Clasificación</th><th>Fecha de corte</th><th>Estado</th></tr></thead><tbody>

@@ -217,8 +217,11 @@ export async function createCampaignFromRows({
   createdBy,
   filterByDefaultZone = true,
   cutDate = null,
-  blindCount = false
+  blindCount = false,
+  inventoryPeriod = null,
+  requireInventoryPeriod = false
 }) {
+  if(requireInventoryPeriod&&(!inventoryPeriod||typeof inventoryPeriod!=='string'||!inventoryPeriod.trim()))throw Error('Selecciona un inventario activo antes de importar.');
   const campaignId = uid('camp');
   const now = new Date().toISOString();
   // El usuario puede digitar una zona real (2H01H02) o una ubicación completa
@@ -230,6 +233,7 @@ export async function createCampaignFromRows({
     warehouse: defaultWarehouse,
     zone: campaignZone,
     status: 'activa',
+    ...(inventoryPeriod?{inventory_period:inventoryPeriod}:{}),
     cut_date: cutDate || now,
     ...(blindCount === true ? {blind_count:true} : {}),
     created_by: createdBy?.email || createdBy?.name || 'local',
