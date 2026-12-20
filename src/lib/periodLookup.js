@@ -54,7 +54,7 @@ export function exportPeriodLookup(result,code){
  const base=XLSX.utils.sheet_to_json(workbook.Sheets.Conciliacion,{header:1,defval:''});
  const data=[['Período',...(base[0]||[])],...base.slice(1).map((row,i)=>[result.rows[i].inventory_period,...row])];
  workbook.Sheets.Conciliacion=XLSX.utils.aoa_to_sheet(data);
- const summary=result.summary.map(x=>({Periodo:x.period,UM:x.unit,Registros:x.rows,Pendientes:x.pending,SistemaTotal:x.system,SistemaContado:x.countedSystem,FisicoContado:x.physical??'',DiferenciaContada:x.difference??''}));
+ const summary=result.summary.map(x=>({Periodo:x.period,UM:x.unit,Registros:x.rows,Pendientes:x.pending,SistemaTotal:x.system??'',SistemaContado:x.countedSystem??'',FisicoContado:x.physical??'',DiferenciaContada:x.difference??'',Solapamientos:x.overlaps,Nota:x.overlaps?'Totales no calculados: ubicación repetida entre campañas':'Sin solapamientos detectados'}));
  XLSX.utils.book_append_sheet(workbook,XLSX.utils.json_to_sheet(summary),'Por periodo y UM');
  XLSX.writeFile(workbook,'consulta-periodos-'+String(code).replace(/[^a-zA-Z0-9_-]/g,'_')+'.xlsx');
 }

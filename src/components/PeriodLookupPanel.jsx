@@ -16,7 +16,7 @@ export default function PeriodLookupPanel({user}){
   catch(e){if(token===request.current)setError(e.message);}
   finally{if(token===request.current)setBusy(false);}
  }
- const show=n=>n==null?'—':formatNumber(n);
+ const show=n=>n==null||n===''?'—':formatNumber(n);
  const label=id=>periods.find(p=>p.id===id)?.name||id;
  return <section className="panel-card wide-card">
   <h2>Consulta por períodos de inventario</h2>
@@ -28,10 +28,10 @@ export default function PeriodLookupPanel({user}){
    <button type="button" className="secondary-button" disabled={!result?.rows.length||busy} onClick={()=>{try{exportPeriodLookup(result,searched);}catch(e){setError(e.message);}}}>Exportar consulta</button>
   </form>
   {error&&<div className="info-box warning-box" role="alert">{error}</div>}
-  {result&&<><h3>Resultado: {searched}</h3><p>Físico y diferencia corresponden únicamente a registros contados. Los pendientes no se interpretan como cero.</p>
+  {result&&<><h3>Resultado: {searched}</h3><p>Físico y diferencia corresponden únicamente a registros contados. Los pendientes no se interpretan como cero. Si el mismo material y ubicación aparecen en varias campañas del período, se omiten los totales de esa unidad para evitar duplicar existencias.</p>
    {!result.rows.length?<p>No se encontraron registros visibles para el código y período seleccionados.</p>:<>
-   <div className="responsive-table horizontal-scroll-area"><table><thead><tr><th>Período</th><th>UM</th><th>Registros</th><th>Pendientes</th><th>Sistema total</th><th>Sistema contado</th><th>Físico contado</th><th>Diferencia contada</th></tr></thead><tbody>
-   {result.summary.map(x=><tr key={x.period+'::'+x.unit}><td>{x.name}</td><td>{x.unit}</td><td>{x.rows}</td><td>{x.pending}</td><td>{show(x.system)}</td><td>{show(x.countedSystem)}</td><td>{show(x.physical)}</td><td>{show(x.difference)}</td></tr>)}</tbody></table></div>
+   <div className="responsive-table horizontal-scroll-area"><table><thead><tr><th>Período</th><th>UM</th><th>Registros</th><th>Pendientes</th><th>Sistema total</th><th>Sistema contado</th><th>Físico contado</th><th>Diferencia contada</th><th>Validación</th></tr></thead><tbody>
+   {result.summary.map(x=><tr key={x.period+'::'+x.unit}><td>{x.name}</td><td>{x.unit}</td><td>{x.rows}</td><td>{x.pending}</td><td>{show(x.system)}</td><td>{show(x.countedSystem)}</td><td>{show(x.physical)}</td><td>{show(x.difference)}</td><td>{x.overlaps?x.overlaps+' ubicación(es) repetida(s) entre campañas; revisa el detalle':'Sin solapamientos detectados'}</td></tr>)}</tbody></table></div>
    <h3>Detalle por ubicación</h3><div className="responsive-table horizontal-scroll-area"><table><thead><tr><th>Período</th><th>Campaña</th><th>Almacén</th><th>Ubicación</th><th>Descripción</th><th>UM</th><th>Sistema</th><th>Físico</th><th>Diferencia</th><th>Estado</th></tr></thead><tbody>{result.rows.map((r,i)=><tr key={r.campaign_id+'::'+r.location+'::'+r.unit+'::'+i}><td>{label(r.inventory_period)}</td><td>{r.campaign_name}</td><td>{r.warehouse}</td><td>{r.location}</td><td>{r.material_name}</td><td>{r.unit}</td><td>{show(r.system_qty)}</td><td>{show(r.physical_qty)}</td><td>{show(r.difference)}</td><td>{r.status}</td></tr>)}</tbody></table></div>
    </>}</>}
  </section>;

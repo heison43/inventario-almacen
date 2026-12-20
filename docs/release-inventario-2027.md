@@ -26,3 +26,8 @@ Antes de nuevas escrituras, se puede volver al último cliente estable solo si l
 
 ## Alcance actual
 El script de preflight es de lectura. Esta rama inicia la preparación de la entrega; no instala aún el modelo de ciclos, no migra datos, no modifica permisos ni activa producción. No publicar hasta completar las puertas anteriores.
+
+## Avance de implementación
+- Migración V30: períodos explícitos, protección de escritura por ciclo y pruebas SQL. No aplicar aún en producción.
+- Consulta histórica en línea por código y período, bajo RLS existente, activación por `VITE_ENABLE_INVENTORY_PERIODS=false` (predeterminado). Totales separados por período y UM; solapamientos entre campañas bloquean totales ambiguos.
+- Pendientes de implementación y prueba: ámbito operativo en sincronización, caché offline por ciclo y autorización de cambio de ciclo; protección de objetos Storage; verificación de recuperación; pruebas integradas de UI. El modelo de períodos exige que las nuevas campañas y revisiones envíen explícitamente su ciclo, por lo que **no se debe aplicar V30 ni promover el cliente antes de completar estos pendientes**.
