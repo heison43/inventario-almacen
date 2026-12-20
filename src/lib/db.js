@@ -1338,6 +1338,38 @@ export async function listReviewWmsStockByMaterial(materialCode) {
   return db.getAllFromIndex('review_wms_stock', 'material_code', code);
 }
 
+// The record and all location lines are committed together; the original
+// revision is preserved for an optimistic remote write. No deletion on error.
+export async function saveReviewRecountBundle(row,lines,expectedLocal){
+ const db=await getDB();
+ const tx=db.transaction(['review_recounts','review_recount_lines'],'readwrite');
+ const records=tx.objectStore('review_recounts'),details=tx.objectStore('review_recount_lines');
+ try{
+  const existing=(await records.index('item_id').getAll(row.item_id))[0]||null;
+  if((existing?.updated_at??null)!==(expectedLocal?.updated_at??null)|| (existing?.id??null)!==(expectedLocal?.id??null))throw Error('La revisión local cambió. Actualiza antes de guardar.');
+  if(existing?.sync_status==='pending'&&!Object.hasOwn(existing,'_base_updated_at'))throw Error('Revisión pendiente anterior sin revisión base verificable.');
+  if(lines.some(l=>l.item_id!==row.item_id||l.batch_id!==row.batch_id||l.recount_id!==row.id)||new Set(lines.map(l=>l.id)).size!==lines.length)throw Error('Detalle de revisión inconsistente.');
+  const record={...row,_base_updated_at:existing?.sync_status==='pending'?existing._base_updated_at:existing?.updated_at??null,sync_status:'pending'};
+  for(const previous of await details.index('item_id').getAll(row.item_id))await details.delete(previous.id);
+  await records.put(record);for(const line of lines)await details.put({...line,sync_status:'pending'});
+  await tx.done;return record;
+ }catch(error){try{tx.abort();}catch{}try{await tx.done;}catch{}throw error;}
+}
+export async function readReviewRecountBundle(itemId){
+ const db=await getDB();
+ const tx=db.transaction(['review_recounts','review_recount_lines'],'readonly');
+ const [records,lines]=await Promise.all([tx.objectStore('review_recounts').index('item_id').getAll(itemId),tx.objectStore('review_recount_lines').index('item_id').getAll(itemId)]);
+ await tx.done;return {record:records[0]||null,lines};
+}
+export async function acknowledgeReviewRecountBundle(sent,lines){
+ const db=await getDB();const tx=db.transaction(['review_recounts','review_recount_lines'],'readwrite');
+ const records=tx.objectStore('review_recounts'),details=tx.objectStore('review_recount_lines');
+ const current=await records.get(sent.id),currentLines=await details.index('item_id').getAll(sent.item_id);
+ if(!samePendingRow(current,sent)||currentLines.length!==lines.length||lines.some(l=>!samePendingRow(currentLines.find(c=>c.id===l.id),l))){await tx.done;return false;}
+ await records.put({...current,sync_status:'synced'});for(const line of currentLines)await details.put({...line,sync_status:'synced'});
+ await tx.done;return true;
+}
+
 export async function saveReviewRecount(row) {
   const db = await getDB();
   const now = new Date().toISOString();

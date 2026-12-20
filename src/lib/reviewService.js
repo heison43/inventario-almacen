@@ -21,6 +21,7 @@ import {
   saveReviewBatches,
   saveReviewItems,
   saveReviewRecount,
+  saveReviewRecountBundle,readReviewRecountBundle,acknowledgeReviewRecountBundle,
   saveReviewRecounts,
   saveReviewRecountLines,
   saveReviewWmsStock
@@ -252,6 +253,7 @@ export async function createReviewBatchFromFiles({
 }
 
 export async function replaceReviewWmsFromFile({ batchId, wmsFile }) {
+  if(periodMode())throw Error('La sustitución de WMS está temporalmente deshabilitada en modo inventarios hasta que sea atómica. Conserva el grupo original.');
   const batch = await getReviewBatch(batchId);
   if (!batch) throw new Error('No se encontró el grupo de revisión.');
   await verifyReviewPeriod(batch);
@@ -393,7 +395,7 @@ function emptyBatchSummary() {
 export async function saveItemRecount({ item, batch, values, user }) {
   await verifyReviewPeriod(batch);
   if(item.batch_id!==batch.id)throw Error('El material no corresponde a la revisión.');
-  const now = new Date().toISOString();
+  const now = new Date(Math.max(Date.now(),(Date.parse(item.recount?.updated_at)||0)+1)).toISOString();
   const rawLines = Array.isArray(values.lines) ? values.lines : [];
   const normalizedLines = rawLines
     .map((line, index) => ({
@@ -406,16 +408,16 @@ export async function saveItemRecount({ item, batch, values, user }) {
 
   for (const line of normalizedLines) {
     if (!line.location) throw new Error('Cada línea del reconteo debe tener una ubicación.');
-    if (line.qty === null) throw new Error(`Ingresa la cantidad recontada para ${line.location}.`);
+    if (line.qty === null||!Number.isFinite(line.qty)||line.qty<0) throw new Error(`Ingresa la cantidad recontada para ${line.location}.`);
   }
 
-  const recountId = `recount_${safeKey(item.id)}`;
+  const recountId = item.recount?.id||`recount_${safeKey(item.id)}`;
   const recountTotal = normalizedLines.length
     ? normalizedLines.reduce((sum, line) => sum + Number(line.qty || 0), 0)
     : null;
   const verifiedLocations = normalizedLines.map((line) => line.location).join(' | ');
 
-  const record = await saveReviewRecount({
+  const draftRecord = {
     id: recountId,
     batch_id: batch.id,
     item_id: item.id,
@@ -430,7 +432,7 @@ export async function saveItemRecount({ item, batch, values, user }) {
     sync_status: 'pending',
     created_at: now,
     updated_at: now
-  });
+  };
 
   const lineRecords = normalizedLines.map((line, index) => ({
     id: `rline_${safeKey(`${item.id}::${index + 1}::${line.location}`)}`,
@@ -446,14 +448,15 @@ export async function saveItemRecount({ item, batch, values, user }) {
     created_at: now,
     updated_at: now
   }));
-  await replaceReviewRecountLines(item.id, lineRecords);
+  const record=periodMode()?await saveReviewRecountBundle(draftRecord,lineRecords,item.recount):await saveReviewRecount(draftRecord);
+  if(!periodMode())await replaceReviewRecountLines(item.id, lineRecords);
 
   const sync = await syncReviewPendingChanges(user);
   return { record, lines: lineRecords, sync };
 }
 
 function stripLocal(row) {
-  const { sync_status, ...clean } = row || {};
+  const { sync_status,_base_updated_at, ...clean } = row || {};
   return clean;
 }
 
@@ -466,8 +469,9 @@ function chunkRows(rows, size = 500) {
 async function upsertChunks(table, rows) {
   let total = 0;
   for (const chunk of chunkRows(rows)) {
-    const { error } = await supabase.from(table).upsert(chunk.map(stripLocal), { onConflict: 'id' });
+    const { data,error } = await supabase.from(table).upsert(chunk.map(stripLocal), { onConflict: 'id' }).select('id');
     if (error) throw new Error(`${table}: ${error.message}`);
+    if(periodMode()&&chunk.some(r=>!(data||[]).some(d=>d.id===r.id)))throw Error(table+': registros no confirmados. Se conservan pendientes.');
     total += chunk.length;
   }
   return total;
@@ -515,7 +519,7 @@ export async function syncReviewPendingChanges(user = null) {
       batches: periodMode()?allBatches.length:await upsertChunks('review_batches', allBatches),
       items: await upsertChunks('review_items', allItems),
       wms: await upsertChunks('review_wms_stock', allWms),
-      recounts: await upsertChunks('review_recounts', recounts),
+      recounts: periodMode()?0:await upsertChunks('review_recounts', recounts),
       recount_lines: 0
     };
 
@@ -527,6 +531,16 @@ export async function syncReviewPendingChanges(user = null) {
     ].filter(Boolean)));
 
     for (const itemId of affectedItemIds) {
+      if(periodMode()){
+        const sent=recounts.find(r=>r.item_id===itemId);
+        const {record,lines}=await readReviewRecountBundle(itemId);
+        if(!sent||!record||sent.updated_at!==record.updated_at||!Object.hasOwn(record,'_base_updated_at')||lines.some(l=>l.batch_id!==record.batch_id||l.recount_id!==record.id||l.sync_status!=='pending')){held++;continue;}
+        const {data,error}=await supabase.rpc('inventory_save_review_recount',{p_record:stripLocal(record),p_lines:lines.map(stripLocal),p_expected_updated_at:record._base_updated_at});
+        if(error){held++;continue;}
+        if(Date.parse(data)!==Date.parse(record.updated_at)){held++;continue;}
+        if(await acknowledgeReviewRecountBundle(record,lines)){totals.recounts++;totals.recount_lines+=lines.length;}else held++;
+        continue;
+      }
       const { error: deleteError } = await supabase.from('review_recount_lines').delete().eq('item_id', itemId);
       if (deleteError) throw new Error(`review_recount_lines: ${deleteError.message}`);
       const currentLines = await listReviewRecountLinesByItem(itemId);
@@ -539,7 +553,7 @@ export async function syncReviewPendingChanges(user = null) {
       acknowledgeSyncedRows('review_batches', allBatches),
       acknowledgeSyncedRows('review_items', allItems),
       acknowledgeSyncedRows('review_wms_stock', allWms),
-      acknowledgeSyncedRows('review_recounts', recounts)
+      periodMode()?Promise.resolve():acknowledgeSyncedRows('review_recounts', recounts)
     ]);
     return {
       ok: true,

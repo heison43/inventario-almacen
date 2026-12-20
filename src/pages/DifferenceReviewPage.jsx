@@ -337,7 +337,7 @@ export default function DifferenceReviewPage({ user,periodId }) {
                   <UploadCloud size={16} /> {replaceWmsFile ? replaceWmsFile.name : 'Nueva data WMS'}
                   <input type="file" accept=".xlsx,.xls,.csv" onChange={(event) => setReplaceWmsFile(event.target.files?.[0] || null)} />
                 </label>
-                <button className="secondary-button" onClick={updateWms} disabled={!replaceWmsFile || loading}>Actualizar WMS</button>
+                <button className="secondary-button" onClick={updateWms} disabled={periodId!==undefined||!replaceWmsFile || loading} title={periodId!==undefined?'Sustitución WMS pendiente de validación atómica':''}>Actualizar WMS</button>
                 <button className="secondary-button" onClick={() => exportReviewBatchXlsx(view.batch.id,periodId)} disabled={loading}>
                   <Download size={16} /> Exportar grupo
                 </button>
