@@ -1,0 +1,28 @@
+# Transición controlada al inventario 2027
+
+Estado: preparación de release, NO autorizado para promoción hasta completar las puertas de aceptación de este documento. Este archivo no contiene información operativa ni credenciales.
+
+## Arquitectura propuesta
+- Mantener los registros e identificadores originales en el proyecto de producción existente; nunca reemplazar sus datos por el proyecto de pruebas.
+- Etiquetar explícitamente las campañas y lotes de revisión con un ciclo estable, independiente de la fecha de creación: 2026 (histórico), pre2027 (piloto), 2027 (oficial). Un ciclo operativo a la vez; el histórico es consultable, no editable. El preconteo no se suma al inventario oficial.
+- Autoridad de ciclo en servidor. No inferir el ciclo por el reloj del equipo ni aceptar un ciclo de destino arbitrario enviado por el cliente. La clasificación de los registros existentes debe ser validada antes del corte; no usar scripts destructivos.
+- Separar las vistas operativas (campañas, conteo, asignaciones, indicadores, revisiones y conciliación predeterminada) de las consultas históricas. Mantener los permisos por rol. El backend debe impedir mutaciones y eliminaciones de registros archivados incluso desde clientes antiguos, incluyendo tablas hijas, recuentos y fotografías.
+- Consulta rápida: selector de ciclo y comparación por código con totales independientes por ciclo y unidad de medida; nunca sumar cantidades de inventarios sucesivos ni tratar pendientes como cero. Exportaciones deben identificar el ciclo.
+- No modificar IndexedDB ni borrar cachés para habilitar el corte; conservar pendientes, bloquear edición de campañas no clasificadas y actualizar la autorización de ciclo antes de registrar nuevas operaciones. El cliente antiguo no debe poder escribir sobre el histórico.
+- No cargar datos ficticios, usuarios de prueba ni objetos de prueba en producción. Mantener el catálogo real y usuarios existentes.
+
+## Puertas de aceptación
+1. Confirmar el proyecto y dominio de producción, rama base y esquema real; comparar con el candidato y preparar migraciones aditivas compatibles, incluyendo permisos y almacenamiento privado.
+2. Obtener un respaldo independiente verificable de producción, incluyendo datos, esquema, autenticación y objetos de Storage cuando existan; ensayar recuperación en un entorno aislado. Un fingerprint no es un respaldo.
+3. Coordinar cierre de escrituras: todos los dispositivos sincronizados, pendientes locales y respaldos comprobados. Revisar las ubicaciones históricas no finalizadas; no cerrarlas ni corregirlas automáticamente.
+4. Ejecutar release-preflight.sql en producción (solo lectura), guardar el resultado fuera del repositorio. Repetir justo después de las migraciones y antes de nuevas escrituras: los registros históricos deben coincidir campo por campo; cualquier diferencia requiere investigación.
+5. Implementar y ensayar clasificación de ciclos, protección de escritura en servidor, filtrado en IndexedDB, consultas comparativas y exportaciones. Probar cliente viejo, offline, conflictos, recuperación, grupos, reintentos y ausencia de fugas entre ciclos. Probar las migraciones sobre un esquema equivalente al de producción, no únicamente sobre el de pruebas.
+6. Verificar pruebas JS, SQL, compilación y piloto de extremo a extremo. Publicar únicamente el commit verificado en el proyecto correcto. Mantener la configuración de producción; comprobar que no apunte a pruebas.
+7. Tras el despliegue: confirmar histórico de solo lectura, cero campañas/conteos iniciales del nuevo ciclo, creación del primer preconteo, consulta por código, exportaciones y sincronización de dos dispositivos. Revisar que no existan campañas de rendimiento.
+8. Antes del inventario oficial: cerrar el ciclo de preconteo con su propia trazabilidad, habilitar el ciclo 2027 vacío, sin trasladar automáticamente conteos del piloto.
+
+## Reversión
+Antes de nuevas escrituras, se puede volver al último cliente estable solo si la base conserva compatibilidad y el histórico permanece protegido. Después de nuevas escrituras, nunca restaurar una copia anterior por encima de los nuevos conteos; detener escrituras, respaldar los cambios y planear recuperación sin pérdida. No restaurar datos de pruebas a producción.
+
+## Alcance actual
+El script de preflight es de lectura. Esta rama inicia la preparación de la entrega; no instala aún el modelo de ciclos, no migra datos, no modifica permisos ni activa producción. No publicar hasta completar las puertas anteriores.
