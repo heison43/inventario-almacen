@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {validateCycleDraft,activeInventoryPeriods,requireActiveInventoryPeriod,campaignsForPeriod,campaignInActivePeriod,makeActiveWriteScope,partitionPendingQueue,backupCampaignMatches,visibleLookupCampaigns} from '../src/lib/inventoryPeriodRules.js';
+import {validateCycleDraft,validateGeneralDraft,activeInventoryPeriods,requireActiveInventoryPeriod,campaignsForPeriod,campaignInActivePeriod,makeActiveWriteScope,partitionPendingQueue,backupCampaignMatches,visibleLookupCampaigns} from '../src/lib/inventoryPeriodRules.js';
 test('valid cycle draft uses only accepted input fields; identity and state belong to server',()=>{
  const value=validateCycleDraft({name:'  Alto valor  ',category:'high_value',cut_date:'2026-12-21',notes:'  Piloto  ',id:'2026',kind:'general',status:'archived'});
  assert.deepEqual(value,{name:'Alto valor',category:'high_value',cut_date:'2026-12-21',notes:'Piloto'});
@@ -49,4 +49,9 @@ test('normal counter lookup hides active blind campaigns, not archived ones',()=
  const campaigns=[{id:'a',inventory_period:'C1',blind_count:true},{id:'b',inventory_period:'2026',blind_count:true},{id:'c',inventory_period:'C1',blind_count:false}];
  assert.deepEqual(visibleLookupCampaigns(campaigns,periods,'contador').map(c=>c.id),['b','c']);
  assert.deepEqual(visibleLookupCampaigns(campaigns,periods,'admin'),campaigns);
+});
+
+test('general inventories allow personalized names and dates, not client identities or status',()=>{
+ assert.deepEqual(validateGeneralDraft({name:' General enero 2027 ',cut_date:'2027-01-10',notes:' alcance ',id:'2026',status:'active'}),{name:'General enero 2027',cut_date:'2027-01-10',notes:'alcance'});
+ assert.throws(()=>validateGeneralDraft({name:'General',cut_date:'2027-02-30'}),/fecha/);
 });

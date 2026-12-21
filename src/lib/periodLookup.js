@@ -3,7 +3,7 @@ import {supabase,isSupabaseConfigured} from './supabaseClient.js';
 import {getCurrentProfile} from './authService.js';
 import {buildMaterialLookupFromRows,buildReconciliationWorkbook} from './reconciliation.js';
 import {summarizeByPeriodAndUnit} from './periodLookupRules.js';
-import {validateCycleDraft,visibleLookupCampaigns,makeActiveWriteScope} from './inventoryPeriodRules.js';
+import {validateCycleDraft,validateGeneralDraft,visibleLookupCampaigns,makeActiveWriteScope} from './inventoryPeriodRules.js';
 import {validatePeriodTransition,assertLocalCloseReady} from './periodLifecycleRules.js';
 import {getPendingInventorySummary,listGroupConflicts,listCampaigns} from './db.js';
 import {listOwnerEvidence} from './photoEvidence.js';
@@ -111,4 +111,15 @@ export async function verifyBackupRecoveryScope(user,backup){
  const scope=makeActiveWriteScope(periods,local,remote);
  if(backup.projectUrl!==String(import.meta.env.VITE_SUPABASE_URL||'').replace(/\/$/,''))throw Error('El respaldo no identifica este proyecto. Conserva el archivo y solicita revisión administrativa.');
  return scope;
+}
+
+export async function createGeneralInventory(user,draft){
+ await verifiedUser(user);
+ if(user.role!=='admin')throw Error('Solo un administrador puede crear inventarios generales.');
+ const values=validateGeneralDraft(draft);
+ const {data,error}=await supabase.rpc('inventory_create_general',{p_name:values.name,p_cut_date:values.cut_date,p_notes:values.notes});
+ if(error)throw Error(error.message);
+ const row=Array.isArray(data)?data[0]:data;
+ if(!row?.id||row.kind!=='general'||row.status!=='planned')throw Error('No se confirmó la creación. Actualiza el listado antes de reintentar.');
+ return row;
 }

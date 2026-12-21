@@ -1,17 +1,20 @@
 import {useEffect,useRef,useState} from 'react';
-import {listInventoryPeriods,createCyclicInventory,checkPeriodCloseReadiness,transitionInventoryPeriod,listPeriodHistory} from '../lib/periodLookup.js';
+import {listInventoryPeriods,createCyclicInventory,createGeneralInventory,checkPeriodCloseReadiness,transitionInventoryPeriod,listPeriodHistory} from '../lib/periodLookup.js';
 import {getPendingInventorySummary} from '../lib/db.js';
-import {CYCLE_CATEGORIES,validateCycleDraft} from '../lib/inventoryPeriodRules.js';
+import {CYCLE_CATEGORIES,validateCycleDraft,validateGeneralDraft} from '../lib/inventoryPeriodRules.js';
 
 const initial={name:'',category:'',cut_date:'',notes:''};
 const states={planned:'Programado',active:'Activo',archived:'Histórico'};
 const labels={...Object.fromEntries(CYCLE_CATEGORIES.map(c=>[c.value,c.label])),abc:'Clasificación ABC (histórica)'};
-export default function InventoryPeriodsPanel({user,onChange}){
+export default function InventoryPeriodsPanel({user,onChange,onOpenLookup}){
  const [periods,setPeriods]=useState([]),[draft,setDraft]=useState(initial),[busy,setBusy]=useState(false),[message,setMessage]=useState(''),[loaded,setLoaded]=useState(false);
- const lock=useRef(false),generation=useRef(0);
+ const lock=useRef(false),generation=useRef(0),diagnosticRef=useRef(null),transitionRef=useRef(null);
+ const [kind,setKind]=useState('cyclic');
  const [readiness,setReadiness]=useState(null);
  const [transition,setTransition]=useState(null),[transitionDraft,setTransitionDraft]=useState({}),[history,setHistory]=useState([]);
- function startTransition(period,action){setTransition({period,action});setTransitionDraft({reason:'',cut_date:'',devices_checked:'',work_stopped:false,devices_verified:false,backups_verified:false});setMessage('');}
+ useEffect(()=>{if(readiness)diagnosticRef.current?.scrollIntoView({block:'start',behavior:'smooth'});},[readiness]);
+ useEffect(()=>{if(transition)transitionRef.current?.scrollIntoView({block:'start',behavior:'smooth'});},[transition]);
+ function startTransition(period,action){setTransition({period,action});setTransitionDraft({reason:'',cut_date:period.cut_date||'',devices_checked:'',work_stopped:false,devices_verified:false,backups_verified:false});setMessage('');}
  async function performTransition(e){
   e.preventDefault();if(lock.current||!transition)return;
   const {period,action}=transition;
@@ -43,14 +46,14 @@ export default function InventoryPeriodsPanel({user,onChange}){
  async function create(event){
   event.preventDefault();
   if(lock.current||!loaded||user.role!=='admin')return;
-  let values;try{values=validateCycleDraft(draft);}catch(e){setMessage(e.message);return;}
-  if(!window.confirm('¿Crear un inventario cíclico independiente con fecha de corte '+values.cut_date+'? No se trasladarán conteos de otros inventarios.'))return;
+  let values;try{values=kind==='general'?validateGeneralDraft(draft):validateCycleDraft(draft);}catch(e){setMessage(e.message);return;}
+  if(!window.confirm('¿Crear un inventario '+(kind==='general'?'general programado':'cíclico independiente')+' con fecha de corte '+values.cut_date+'? No se trasladarán conteos de otros inventarios.'))return;
   lock.current=true;setBusy(true);setMessage('');const token=++generation.current;
   try{
-   const row=await createCyclicInventory(user,values);
+   const row=await (kind==='general'?createGeneralInventory(user,values):createCyclicInventory(user,values));
    if(token!==generation.current)return;
    setDraft(initial);setPeriods(previous=>[...previous.filter(p=>p.id!==row.id),row]);
-   setMessage('Inventario creado: '+row.id+'. Selecciónalo en el formulario de campañas.');
+   setMessage('Inventario creado: '+row.id+(row.status==='planned'?'. Actívalo cuando corresponda iniciar el conteo.':'. Selecciónalo en el formulario de campañas.'));
    onChange?.();window.dispatchEvent(new Event('inventario-periods-changed'));
   }catch(e){
    if(token===generation.current){setLoaded(false);setMessage('No se confirmó la creación: '+e.message+'. Actualiza el listado antes de repetir.');}
@@ -62,10 +65,10 @@ export default function InventoryPeriodsPanel({user,onChange}){
   <div className="info-box">La fecha de corte identifica el ejercicio. La base de cada campaña conserva su propia fecha y hora de corte. El cierre y la activación de períodos programados requieren un procedimiento coordinado.</div>
   {message&&<div role="status" className="info-box">{message}</div>}
   <div className="period-card-grid" style={{display:"grid",gridTemplateColumns:"repeat(auto-fit,minmax(min(100%,290px),1fr))",gap:"12px"}}>
-   {periods.map(p=><article key={p.id} className="panel-card" style={{minWidth:0,overflowWrap:'anywhere',padding:'14px'}}><small>{p.id} · {p.kind==='general'?'General':'Cíclico'}</small><h3 style={{margin:'6px 0'}}>{p.name}</h3><p>{states[p.status]||p.status} · {p.cut_date||'Fecha por definir'}</p>{p.category&&<p>{labels[p.category]||p.category}</p>}<div className="button-row">{p.status==='active'&&user.role==='admin'&&<button type="button" className="secondary-button" disabled={busy} onClick={()=>diagnose(p.id)}>Verificar</button>}{p.status==='planned'&&user.role==='admin'&&<button type="button" className="secondary-button" disabled={busy||!loaded} onClick={()=>startTransition(p,'activate')}>Activar</button>}</div></article>)}
+   {periods.map(p=><article key={p.id} className="panel-card" style={{minWidth:0,overflowWrap:'anywhere',padding:'14px'}}><small>{p.id} · {p.kind==='general'?'General':'Cíclico'}</small><h3 style={{margin:'6px 0'}}>{p.name}</h3><p>{states[p.status]||p.status} · {p.cut_date||'Fecha por definir'}</p>{p.category&&<p>{labels[p.category]||p.category}</p>}<div className="button-row">{p.status==='active'&&user.role==='admin'&&<button type="button" className="secondary-button" disabled={busy} onClick={()=>diagnose(p.id)} aria-label={'Verificar cierre de '+p.name}>Cerrar / archivar</button>}{p.status==='planned'&&user.role==='admin'&&<button type="button" className="secondary-button" disabled={busy||!loaded} onClick={()=>startTransition(p,'activate')}>Activar</button>}{onOpenLookup&&<button type="button" className="secondary-button" disabled={busy} onClick={()=>onOpenLookup(p.id)}>Consultar inventario</button>}</div></article>)}
   </div>
-  {readiness&&<div className="info-box"><h3>Diagnóstico de {readiness.server.period}</h3><p>{readiness.server.server_ready?'Sin bloqueos detectados en los registros del servidor.':'Se detectaron condiciones que requieren revisión.'}</p><ul>{[['Ubicaciones abiertas',readiness.server.open_locations],['Ubicaciones sin materiales',readiness.server.empty_locations],['Conteos faltantes',readiness.server.missing_counts],['Cantidades inválidas',readiness.server.invalid_counts],['Grupos duplicados',readiness.server.duplicate_groups],['Archivos fotográficos faltantes',readiness.server.missing_photo_objects],['Revisiones pendientes',readiness.server.pending_reviews],['Pendientes locales de todos los inventarios',readiness.local]].map(([label,value])=><li key={label}>{label}: {value}</li>)}</ul><p>Este diagnóstico no cierra el inventario ni certifica los pendientes de otros equipos, los conflictos locales o las fotos aún no enviadas. Verifica cada dispositivo y respalda antes del cierre.</p>{readiness.server.server_ready&&readiness.local===0&&<button type="button" className="secondary-button" disabled={busy||!loaded} onClick={()=>startTransition(periods.find(p=>p.id===readiness.server.period),'archive')}>Preparar cierre definitivo</button>}</div>}
-  {transition&&<form onSubmit={performTransition} className="info-box">
+  {readiness&&<div ref={diagnosticRef} className="info-box" style={{scrollMarginTop:'20px'}}><h3>Verificación de cierre de {readiness.server.period}</h3><p>{readiness.server.server_ready?'Sin bloqueos detectados en los registros del servidor.':'Cierre bloqueado: hay condiciones pendientes en el servidor.'}</p><ul>{[['Ubicaciones abiertas',readiness.server.open_locations],['Ubicaciones sin materiales',readiness.server.empty_locations],['Conteos faltantes',readiness.server.missing_counts],['Cantidades inválidas',readiness.server.invalid_counts],['Grupos duplicados',readiness.server.duplicate_groups],['Archivos fotográficos faltantes',readiness.server.missing_photo_objects],['Revisiones pendientes',readiness.server.pending_reviews],['Pendientes locales de todos los inventarios',readiness.local]].map(([label,value])=><li key={label}>{label}: {value}</li>)}</ul><p>El inventario permanece activo hasta confirmar el cierre. Este diagnóstico no cierra el inventario ni certifica los pendientes de otros equipos, los conflictos locales o las fotos aún no enviadas. Verifica cada dispositivo y respalda antes del cierre.</p>{readiness.local>0&&<p>El cierre está bloqueado por pendientes locales. Sincroniza y revisa el Centro de sincronización.</p>}<button type="button" className="secondary-button" disabled={busy||!loaded||!readiness.server.server_ready||readiness.local!==0} onClick={()=>startTransition(periods.find(p=>p.id===readiness.server.period),'archive')}>Preparar cierre definitivo</button></div>}
+  {transition&&<form ref={transitionRef} onSubmit={performTransition} className="info-box" style={{scrollMarginTop:'20px'}}>
    <h3>{transition.action==='archive'?'Cierre definitivo':'Activar inventario'} · {transition.period.id}</h3>
    <label>Motivo<textarea required minLength={10} maxLength={500} value={transitionDraft.reason} onChange={e=>transitionField('reason',e.target.value)}/></label>
    {transition.action==='activate'?<label>Fecha de corte<input required type="date" value={transitionDraft.cut_date} onChange={e=>transitionField('cut_date',e.target.value)}/></label>:<>
@@ -80,14 +83,16 @@ export default function InventoryPeriodsPanel({user,onChange}){
   </form>}
   {user.role==='admin'&&<><button type="button" className="secondary-button" onClick={readHistory}>Consultar auditoría de inventarios</button>{history.length>0&&<div className="table-wrap"><table><thead><tr><th>Inventario</th><th>Acción</th><th>Fecha</th><th>Responsable (ID)</th><th>Motivo</th><th>Equipos verificados</th></tr></thead><tbody>{history.map(h=><tr key={h.id}><td>{h.period_id}</td><td>{h.action==='archive'?'Cierre':'Activación'}</td><td>{new Date(h.occurred_at).toLocaleString('es-CO')}</td><td>{h.actor_id}</td><td>{h.reason}</td><td>{h.devices_checked??'—'}</td></tr>)}</tbody></table></div>}</>}
   {user.role==='admin'&&<form onSubmit={create}>
-   <h3>Crear inventario cíclico</h3>
+   <h3>Crear inventario</h3>
+   <label>Tipo de inventario<select value={kind} onChange={e=>{setKind(e.target.value);setDraft(initial);}} disabled={busy||!loaded}><option value="cyclic">Cíclico</option><option value="general">General</option></select></label>
+   <p>{kind==='general'?'El inventario general se crea programado. Solo puede existir un general activo a la vez.':'El inventario cíclico se crea activo e independiente.'}</p>
    <div className="form-grid three-cols">
     <label>Nombre<input required maxLength={160} value={draft.name} onChange={e=>field('name',e.target.value)} disabled={busy||!loaded}/></label>
-    <label>Clasificación<select required value={draft.category} onChange={e=>field('category',e.target.value)} disabled={busy||!loaded}><option value="">Seleccionar</option>{CYCLE_CATEGORIES.map(c=><option key={c.value} value={c.value}>{c.label}</option>)}</select></label>
+    {kind==='cyclic'&&<label>Clasificación<select required value={draft.category} onChange={e=>field('category',e.target.value)} disabled={busy||!loaded}><option value="">Seleccionar</option>{CYCLE_CATEGORIES.map(c=><option key={c.value} value={c.value}>{c.label}</option>)}</select></label>}
     <label>Fecha de corte<input required type="date" value={draft.cut_date} onChange={e=>field('cut_date',e.target.value)} disabled={busy||!loaded}/></label>
    </div>
    <label>Observaciones<textarea maxLength={1000} rows={3} value={draft.notes} onChange={e=>field('notes',e.target.value)} disabled={busy||!loaded}/></label>
-   <button type="submit" className="primary-button" disabled={busy||!loaded}>Crear inventario cíclico</button>
+   <button type="submit" className="primary-button" disabled={busy||!loaded}>Crear inventario {kind==='general'?'general':'cíclico'}</button>
   </form>}
  </section>;
 }

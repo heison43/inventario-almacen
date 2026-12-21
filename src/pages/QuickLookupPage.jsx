@@ -7,8 +7,8 @@ import { formatNumber, statusLabel } from '../lib/utils.js';
 import { isSupabaseConfigured } from '../lib/supabaseClient.js';
 import { pullFromSupabase } from '../lib/remoteSync.js';
 
-export default function QuickLookupPage({user}){
- return periodLookupEnabled?<PeriodLookupPanel user={user}/>:<LocalLookupPage user={user}/>;
+export default function QuickLookupPage({user,initialPeriod='all'}){
+ return periodLookupEnabled?<PeriodLookupPanel user={user} initialPeriod={initialPeriod}/>:<LocalLookupPage user={user}/>;
 }
 
 function LocalLookupPage({ user }) {

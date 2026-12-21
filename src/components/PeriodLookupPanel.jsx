@@ -2,8 +2,8 @@ import {useEffect,useRef,useState} from 'react';
 import {listInventoryPeriods,queryInventoryPeriods,exportPeriodLookup} from '../lib/periodLookup.js';
 import {formatNumber} from '../lib/utils.js';
 
-export default function PeriodLookupPanel({user}){
- const [periods,setPeriods]=useState([]),[period,setPeriod]=useState('all'),[code,setCode]=useState(''),[result,setResult]=useState(null),[searched,setSearched]=useState(''),[busy,setBusy]=useState(false),[error,setError]=useState('');
+export default function PeriodLookupPanel({user,initialPeriod='all'}){
+ const [periods,setPeriods]=useState([]),[period,setPeriod]=useState(initialPeriod),[code,setCode]=useState(''),[result,setResult]=useState(null),[searched,setSearched]=useState(''),[busy,setBusy]=useState(false),[error,setError]=useState('');
  const request=useRef(0);
  useEffect(()=>{
   let active=true;
@@ -21,6 +21,7 @@ export default function PeriodLookupPanel({user}){
  return <section className="panel-card wide-card">
   <h2>Consulta por períodos de inventario</h2>
   <p>Consulta en línea, solo lectura. Los resultados corresponden al servidor y a tus permisos; no se mezclan con los conteos pendientes del dispositivo.</p>
+  {period!=='all'&&periods.find(p=>p.id===period)?.status==='archived'&&<p className="info-box">Inventario histórico: consulta y exportación de solo lectura. Si no hay registros para el código, no se mostrarán cantidades.</p>}
   <form className="quick-search-box" onSubmit={search}>
    <label>Código exacto<input value={code} onChange={e=>{setCode(e.target.value);setResult(null);}} disabled={busy}/></label>
    <label>Período<select value={period} onChange={e=>{setPeriod(e.target.value);setResult(null);}} disabled={busy}><option value="all">Todos los períodos</option>{periods.map(p=><option key={p.id} value={p.id}>{p.name} · {p.kind==='cyclic'?'Cíclico':'General'}{p.cut_date?' · '+p.cut_date:''}{p.status==='archived'?' · Histórico':p.status==='planned'?' · Programado':''}</option>)}</select></label>

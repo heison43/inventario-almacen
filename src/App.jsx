@@ -32,6 +32,7 @@ export default function App() {
   const [user, setUser] = useState(null);
   const inventoryScope=useInventoryScope(user);
   const [view, setView] = useState('admin');
+  const [lookupPeriod,setLookupPeriod]=useState('all');
   const [countTarget, setCountTarget] = useState(null);
   const [selectedCampaignId, setSelectedCampaignId] = useState('');
   const [booting, setBooting] = useState(true);
@@ -246,7 +247,7 @@ export default function App() {
     <Layout
       user={user}
       view={view}
-      setView={(next) => { if(offlineResumed&&!['counter','sync-center','count'].includes(next))return; if (countNavigationGuard.current && !countNavigationGuard.current.allowNavigation()) return; setView(next); setCountTarget(null); }}
+      setView={(next) => { if(offlineResumed&&!['counter','sync-center','count'].includes(next))return; if (countNavigationGuard.current && !countNavigationGuard.current.allowNavigation()) return; setLookupPeriod('all'); setView(next); setCountTarget(null); }}
       onLogout={handleLogout}
       onSync={handleSync}
       syncBusy={syncBusy}
@@ -259,7 +260,7 @@ export default function App() {
       {conflictDialog&&<CountConflictDialog key={conflictDialog.id} user={user} row={conflictDialog} onClose={()=>setConflictDialog(null)} onResolved={async()=>{setConflictDialog(null);await handleSync();}} onRefresh={async()=>{const rows=await listGroupConflicts();setConflictDialog(rows.find(r=>r.id===conflictDialog.id)||null);}}/>}
       {view==='count-history'&&user.role==='admin'&&!offlineResumed&&<CountHistoryPage user={user}/>}
       {view === 'inventory-control' && user.role === 'admin' && scopeReady && <InventoryControlPage key={periodId||'legacy'} periodId={periodId} onOpenReconciliation={openReconciliation} />}
-      {view === 'admin' && <AdminDashboard user={user} onOpenReconciliation={openReconciliation} />}
+      {view === 'admin' && <AdminDashboard user={user} onOpenReconciliation={openReconciliation} onOpenLookup={id=>{setLookupPeriod(id);setView('quick-lookup');}} />}
       {view === 'counter' && scopeReady && <CounterDashboard key={periodId||'legacy'} periodId={periodId} user={user} onOpenCount={openCount} offlineResumed={offlineResumed} />}
       {view === 'count' && countTarget && (
         <CountPage
@@ -277,7 +278,7 @@ export default function App() {
       )}
       {view === 'reconciliation' && scopeReady && <ReconciliationPage key={periodId||'legacy'} periodId={periodId} user={user} selectedCampaignId={selectedCampaignId} />}
       {view === 'photo-gallery' && user.role==='admin' && photoRemoteEnabled && <EvidenceGalleryPage user={user}/>}
-      {view === 'quick-lookup' && <QuickLookupPage user={user} />}
+      {view === 'quick-lookup' && <QuickLookupPage key={lookupPeriod} user={user} initialPeriod={lookupPeriod} />}
       {view === 'reference-inventory' && <ReferenceInventoryPage user={user} />}
       {view === 'picking' && <Suspense fallback={<div className="panel-card">Cargando módulo de picking...</div>}><PickingPage user={user} onGoToInventory={() => setView('reference-inventory')} /></Suspense>}
       {view === 'difference-review' && scopeReady && <DifferenceReviewPage key={periodId||'legacy'} periodId={periodId} user={user} />}

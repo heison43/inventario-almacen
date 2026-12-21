@@ -32,7 +32,7 @@ function FieldSelector({ field, mapping, setMapping, columns }) {
   );
 }
 
-export default function AdminDashboard({ user, onOpenReconciliation }) {
+export default function AdminDashboard({ user, onOpenReconciliation,onOpenLookup }) {
   const [campaigns, setCampaigns] = useState([]);
   const [periods,setPeriods]=useState([]);
   const [periodId,setPeriodId]=useState('');
@@ -341,7 +341,7 @@ export default function AdminDashboard({ user, onOpenReconciliation }) {
 
   return (
     <div className="page-grid admin-campaign-page">
-      {periodLookupEnabled&&user?.role==='admin'&&<InventoryPeriodsPanel user={user} onChange={refreshPeriods}/>}
+      {periodLookupEnabled&&user?.role==='admin'&&<InventoryPeriodsPanel user={user} onChange={refreshPeriods} onOpenLookup={onOpenLookup}/>}
       {isSupabaseConfigured&&<section className="panel-card"><MaterialCatalogPanel admin/></section>}
       <section className="panel-card wide-card">
         <div className="section-title">

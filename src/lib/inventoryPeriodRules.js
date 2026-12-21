@@ -69,3 +69,12 @@ export function visibleLookupCampaigns(campaigns,periods,role){
  // counter participating in a blind active campaign.
  return campaigns.filter(c=>role==='admin'||!(c.blind_count&&active.has(c.inventory_period)));
 }
+
+export function validateGeneralDraft(input){
+ const name=String(input?.name??'').trim(),notes=String(input?.notes??'').trim(),cut_date=String(input?.cut_date??'');
+ if(name.length<3||name.length>160)throw Error('Ingresa un nombre entre 3 y 160 caracteres.');
+ if(notes.length>1000)throw Error('Las observaciones no deben exceder 1000 caracteres.');
+ const date=new Date(cut_date+'T00:00:00Z');
+ if(!/^\d{4}-\d{2}-\d{2}$/.test(cut_date)||!Number.isFinite(date.valueOf())||date.toISOString().slice(0,10)!==cut_date)throw Error('Selecciona una fecha de corte válida.');
+ return {name,notes,cut_date};
+}
