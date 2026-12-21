@@ -34,7 +34,7 @@ export default function App() {
   const inventoryScope=useInventoryScope(user);
   const [view, setView] = useState('admin');
   const [lookupPeriod,setLookupPeriod]=useState('all');
-  const [reportId,setReportId]=useState('');
+  const [reportId,setReportId]=useState(null);
   const [countTarget, setCountTarget] = useState(null);
   const [selectedCampaignId, setSelectedCampaignId] = useState('');
   const [booting, setBooting] = useState(true);
@@ -246,7 +246,7 @@ export default function App() {
   const scopedView=['counter','inventory-control','reconciliation','difference-review'].includes(view);
   const isReport=user.role==='admin'&&['inventory-control','reconciliation','difference-review'].includes(view);
   const reportPeriods=selectableReportPeriods(inventoryScope.periods);
-  const selectedReport=reportPeriod(reportPeriods,reportId)||reportPeriod(reportPeriods,inventoryScope.id)||(reportPeriods.length===1?reportPeriods[0]:null);
+  const selectedReport=reportId!==null?reportPeriod(reportPeriods,reportId):reportPeriod(reportPeriods,inventoryScope.id)||(reportPeriods.length===1?reportPeriods[0]:null);
   const historical=isReport&&selectedReport?.status==='archived';
   const periodId=inventoryScope.enabled?(isReport?selectedReport?.id||'':inventoryScope.id):undefined;
   const scopeReady=!inventoryScope.enabled||Boolean(periodId);
@@ -254,7 +254,7 @@ export default function App() {
     <Layout
       user={user}
       view={view}
-      setView={(next) => { if(offlineResumed&&!['counter','sync-center','count'].includes(next))return; if (countNavigationGuard.current && !countNavigationGuard.current.allowNavigation()) return; setLookupPeriod('all'); setView(next); setCountTarget(null); }}
+      setView={(next) => { if(offlineResumed&&!['counter','sync-center','count'].includes(next))return; if (countNavigationGuard.current && !countNavigationGuard.current.allowNavigation()) return; setLookupPeriod('all'); setSelectedCampaignId(''); setView(next); setCountTarget(null); }}
       onLogout={handleLogout}
       onSync={handleSync}
       syncBusy={syncBusy}

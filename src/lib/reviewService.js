@@ -307,7 +307,20 @@ function summarizeWmsForCode(rows) {
 }
 
 export async function buildReviewBatchView(batchId,periodId,{historical=false,user}={}) {
-  if(historical){const [data,bundle]=await Promise.all([readHistoricalReview(user,periodId,batchId),readHistoricalBundle(user,periodId)]);return enrichReviewBatch(data,periodId,code=>Promise.resolve(buildMaterialLookupFromRows({snapshots:bundle.snapshots.filter(r=>r.material_code===code),groupCounts:bundle.groupCounts.filter(r=>r.material_code===code),foundItems:bundle.foundItems.filter(r=>r.material_code===code),locations:bundle.locations,campaigns:bundle.campaigns})));}
+  if(historical){
+    const [data,bundle]=await Promise.all([readHistoricalReview(user,periodId,batchId),readHistoricalBundle(user,periodId)]);
+    const byCode=new Map();
+    for(const key of ['snapshots','groupCounts','foundItems'])for(const row of bundle[key]){
+      if(!byCode.has(row.material_code))byCode.set(row.material_code,{snapshots:[],groupCounts:[],foundItems:[]});
+      byCode.get(row.material_code)[key].push(row);
+    }
+    const locations=new Map(bundle.locations.map(r=>[r.id,r])),campaigns=new Map(bundle.campaigns.map(r=>[r.id,r]));
+    return enrichReviewBatch(data,periodId,code=>{
+      const rows=byCode.get(code)||{snapshots:[],groupCounts:[],foundItems:[]};
+      const all=[...rows.snapshots,...rows.groupCounts,...rows.foundItems];
+      return Promise.resolve(buildMaterialLookupFromRows({...rows,locations:[...new Set(all.map(r=>r.location_id))].map(id=>locations.get(id)).filter(Boolean),campaigns:[...new Set(all.map(r=>r.campaign_id))].map(id=>campaigns.get(id)).filter(Boolean)}));
+    });
+  }
   const [batch, items, wmsRows, recounts, recountLines] = await Promise.all([
     getReviewBatch(batchId),
     listReviewItems(batchId),

@@ -10,7 +10,7 @@ import {
   Trash2,
   UploadCloud
 } from 'lucide-react';
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import {
   buildReviewBatchView,
   createReviewBatchFromFiles,
@@ -49,6 +49,8 @@ export default function DifferenceReviewPage({ user,periodId,historical=false })
   const [refreshing, setRefreshing] = useState(false);
   const [message, setMessage] = useState('');
   const isAdmin = user?.role === 'admin';
+  const batchRequest=useRef(0);
+  useEffect(()=>()=>{batchRequest.current++;},[]);
 
   useEffect(() => {
     loadBatches().catch(error=>setMessage(error.message));
@@ -68,10 +70,13 @@ export default function DifferenceReviewPage({ user,periodId,historical=false })
   }
 
   async function loadBatchView(batchId) {
+    const token=++batchRequest.current;
+    if(historical)setView({batch:null,items:[],summary:emptySummary()});
     setLoading(true);
     setMessage('Preparando información de WMS e historial de inventario...');
     try {
       const result = await buildReviewBatchView(batchId,periodId,{historical,user});
+      if(token!==batchRequest.current)return;
       setView(result);
       setReviewForms(Object.fromEntries(result.items.map((item) => [item.id, {
         lines: item.recount_lines?.length
@@ -87,9 +92,9 @@ export default function DifferenceReviewPage({ user,periodId,historical=false })
       }])));
       setMessage('');
     } catch (error) {
-      setMessage(error?.message || 'No fue posible abrir el grupo de revisión.');
+      if(token===batchRequest.current)setMessage(error?.message || 'No fue posible abrir el grupo de revisión.');
     } finally {
-      setLoading(false);
+      if(token===batchRequest.current)setLoading(false);
     }
   }
 
@@ -337,7 +342,8 @@ export default function DifferenceReviewPage({ user,periodId,historical=false })
               <h2>{view.batch.name}</h2>
               <p>{reviewTypeLabel(view.batch.review_type)} · WMS con corte {formatDate(view.batch.wms_cut_at)} · Responsable: {view.batch.responsible || 'Sin definir'}</p>
             </div>
-            {isAdmin && (
+            {historical&&<button type="button" className="secondary-button" disabled={loading} onClick={()=>exportReviewBatchXlsx(view.batch.id,periodId,{view}).catch(e=>setMessage(e.message))}><Download size={16}/> Exportar grupo histórico</button>}
+            {isAdmin && !historical && (
               <div className="button-row">
                 <label className="compact-file-button secondary-button">
                   <UploadCloud size={16} /> {replaceWmsFile ? replaceWmsFile.name : 'Nueva data WMS'}
@@ -396,7 +402,7 @@ export default function DifferenceReviewPage({ user,periodId,historical=false })
                       <small>{item.material_name}</small>
                     </span>
                     <Metric label="Diferencia listado" value={formatNumber(item.expected_difference)} />
-                    <Metric label="WMS actual" value={formatNumber(item.wms_total)} />
+                    <Metric label="WMS del corte" value={formatNumber(item.wms_total)} />
                     <Metric label="Físico inventario" value={formatOptional(item.inventory_summary?.physical_qty)} />
                     <Metric label={item.recount ? "Diferencia revisión" : "Referencia histórica"} value={formatSigned(item.current_difference)} emphasis />
                     <span className={`review-status-pill ${item.recount?.result || 'pendiente'}`}>{resultLabel(item.recount?.result || 'pendiente')}</span>
@@ -406,7 +412,7 @@ export default function DifferenceReviewPage({ user,periodId,historical=false })
                     <div className="review-item-detail">
                       <div className="review-comparison-grid">
                         <div className="review-data-block">
-                          <h3>Existencia actual WMS</h3>
+                          <h3>{historical?'Existencia WMS registrada':'Existencia actual WMS'}</h3>
                           <p>Total actual: <strong>{formatNumber(item.wms_total)}</strong></p>
                           <div className="scroll-hint compact" aria-hidden="true">
                             <span>←</span> Desliza para ver ubicación, cantidad y lotes <span>→</span>

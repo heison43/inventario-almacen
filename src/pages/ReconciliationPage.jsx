@@ -259,7 +259,7 @@ export default function ReconciliationPage({ selectedCampaignId,user,periodId,hi
         </div>
         <div className="button-row">
           <button className="secondary-button" onClick={refreshFromSupabase} disabled={refreshing || loading}>
-            <RefreshCw size={16} /> {refreshing ? 'Actualizando base...' : 'Actualizar base'}
+            <RefreshCw size={16} /> {refreshing ? 'Actualizando base...' : historical?'Actualizar histórico':'Actualizar base'}
           </button>
           <button className="primary-button" onClick={exportExcelWithEvidence} disabled={exportingExcel||!selectionReady||!filteredRows.length}>
             <Download size={16} /> {exportingExcel?'Preparando Excel...':'Exportar Excel'}
@@ -367,7 +367,7 @@ export default function ReconciliationPage({ selectedCampaignId,user,periodId,hi
       <details className="assignment-panel" open={analysisOpen} onToggle={e=>setAnalysisOpen(e.currentTarget.open)}>
         <summary>Analizar posibles diferencias de ubicación</summary>
         <p>Busca faltantes y sobrantes del mismo código y UM en distintas ubicaciones de una misma campaña y almacén. Usa todos los registros de las campañas seleccionadas, independientemente del filtro de la tabla.</p>
-        <p>Es una hipótesis para reconteo, no una confirmación de traslado ni de existencias. La copia puede contener conteos locales sin sincronizar. No se comparan cortes de campañas diferentes.</p>
+        <p>Es una hipótesis para reconteo, no una confirmación de traslado ni de existencias. Los resultados activos pueden incluir conteos locales sin sincronizar. Los históricos provienen del servidor. No se comparan cortes de campañas diferentes.</p>
         {analysisOpen && selectionReady && <>
           <p><strong>{locationDifferences.length}</strong> códigos/UM con posibles compensaciones · {locationDifferences.filter(r=>r.balanced).length} con saldo neto cero en datos disponibles y sin conteos pendientes observados.</p>
           {locationDifferences.slice((safeAnalysisPage-1)*25,safeAnalysisPage*25).map(item=><div key={item.key} className="info-box">
