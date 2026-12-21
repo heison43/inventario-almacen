@@ -1,3 +1,4 @@
+import {rebindCountTeam} from './countTeamRules.js';
 import { assertCountAssignment } from './groupScope.js';
 import {campaignsForPeriod,backupCampaignMatches} from './inventoryPeriodRules.js';
 import {startAfterSavedCount,summarizeLocationProgress} from './counterProgress.js';
@@ -1139,6 +1140,7 @@ export async function recoverMissingGroupCounts(backup,user,{writeScope}={}) {
         location:base.location,material_code:base.material_code,material_name:base.material_name||'',material_name_cn:base.material_name_cn||'',unit:base.unit||'',
         ...patch,status:getStatusFromDifference(patch.physical_qty,base.system_qty),
         counted_by:user.email,counted_at:now,created_at:now,updated_at:now,sync_status:'pending',
+        ...(source.count_team?{count_team:rebindCountTeam(source.count_team,now)}:{}),
         _base_updated_at:null
       });
       report.recovered++;

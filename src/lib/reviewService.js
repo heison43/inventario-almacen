@@ -1,3 +1,4 @@
+import {countTeamLabel} from './countTeamRules.js';
 import * as XLSX from 'xlsx';
 import {
   deleteLocalReviewBatchCascade,
@@ -691,7 +692,7 @@ export async function exportReviewBatchXlsx(batchId,periodId,options={}) {
     Almacen: row.warehouse,
     Zona: row.zone,
     Ubicacion: row.location,
-    Grupo: row.assigned_group,
+    Grupo: countTeamLabel(row),
     Sistema: row.system_qty,
     Fisico: row.physical_qty ?? '',
     Diferencia: row.difference ?? '',

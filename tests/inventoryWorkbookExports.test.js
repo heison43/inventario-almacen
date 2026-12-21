@@ -49,3 +49,11 @@ test('conciliación exporta evidencia exacta para todos los registros, incluidos
  const missing=XLSX.utils.sheet_to_json(buildReconciliationWorkbook(rows,new Map()).Sheets.Conciliacion);
  assert.ok(missing.every(row=>row['Evidencia fotográfica']==='No verificada'));
 });
+
+test('GrupoConteo incluye equipo histórico de cada conteo sin nuevas columnas ni atribución retrospectiva',()=>{
+ const snapshot={snapshot_id:'fixture',group_code:'grupo1',work_date:'2027-01-10',shift:'dia',members:['Ana','Luis'],observed_at:'2027-01-10T15:00:00Z',bound_at:'2027-01-10T15:00:00Z'};
+ const wb=buildReconciliationWorkbook([{material_code:'001',assigned_group:'grupo1',count_team:JSON.stringify(snapshot)},{material_code:'002',assigned_group:'grupo1',count_team:JSON.stringify({...snapshot,snapshot_id:'fixture2',members:['Marta']})},{material_code:'003',assigned_group:'grupo11'}]);
+ const rows=XLSX.utils.sheet_to_json(XLSX.read(XLSX.write(wb,{type:'array',bookType:'xlsx'}),{type:'array'}).Sheets.Conciliacion,{defval:''});
+ assert.deepEqual(rows.map(r=>r.GrupoConteo),['grupo1 — Ana; Luis','grupo1 — Marta','grupo11']);
+ assert.equal(Object.keys(rows[0]).length,21);
+});

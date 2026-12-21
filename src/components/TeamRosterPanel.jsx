@@ -22,7 +22,7 @@ export default function TeamRosterPanel(){
   const request=++version.current;
   setBusy(true);setReady(false);setSelected([]);setMessage('');
   try{
-   if(!isSupabaseConfigured||!navigator.onLine)throw Error('Conecta el equipo al entorno de pruebas para gestionar personal.');
+   if(!isSupabaseConfigured||!navigator.onLine)throw Error('Conecta el equipo a internet para gestionar personal.');
    const [p,a]=await Promise.all([
     supabase.from('inventory_personnel').select('id,full_name,staff_ref,active').order('full_name').limit(1000),
     supabase.from('inventory_team_assignments').select('person_id,group_code,updated_at').eq('work_date',date).eq('shift',shift).limit(1000)

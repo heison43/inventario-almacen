@@ -1,3 +1,4 @@
+import {countTeamDescription} from '../lib/countTeamRules.js';
 import { Camera, ChevronLeft, ChevronRight, Download, RefreshCw, Search } from 'lucide-react';
 import { useDeferredValue, useEffect, useMemo, useRef, useState } from 'react';
 import { listCampaigns, listLocations } from '../lib/db.js';
@@ -439,7 +440,7 @@ export default function ReconciliationPage({ selectedCampaignId,user,periodId,hi
                 <td>{row.warehouse}</td>
                 <td>{row.zone}</td>
                 <td>{row.location}</td>
-                <td>{row.assigned_group || 'Sin grupo'}</td>
+                <td>{countTeamDescription(row)}</td>
                 <td><strong>{row.material_code}</strong></td>
                 <td>{row.material_name}</td>
                 <td>{row.material_name_cn || ''}</td>

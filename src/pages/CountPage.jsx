@@ -21,6 +21,8 @@ import { isSupabaseConfigured } from '../lib/supabaseClient.js';
 import { pullLocationFromSupabase } from '../lib/remoteSync.js';
 import {campaignInActivePeriod} from '../lib/inventoryPeriodRules.js';
 import { formatNumber, getStatusFromDifference, statusLabel } from '../lib/utils.js';
+import {useCountTeam,countTeamEnabled} from '../lib/useCountTeam.js';
+import {rebindCountTeam,bogotaDate} from '../lib/countTeamRules.js';
 import { assertCountAssignment } from '../lib/groupScope.js';
 import { parsePhysicalQuantity, locationIsClosed } from '../lib/countIntegrity.js';
 
@@ -209,6 +211,7 @@ export default function CountPage({ user, campaignId, locationId, selectedGroup,
 
   const periodBlocked=periodId!==undefined&&!campaignInActivePeriod(campaign,periodId,activePeriods);
   const closed = locationIsClosed(location)||periodBlocked;
+  const team=useCountTeam(user,location,closed);
   const blind=shouldHideSystemQuantities(campaign,user);
   const groupedRows = useMemo(() => groupSnapshotRows(snapshotRows, groupCounts, foundItems), [snapshotRows, groupCounts, foundItems]);
 
@@ -283,8 +286,10 @@ export default function CountPage({ user, campaignId, locationId, selectedGroup,
   async function saveGroupChange(item, changes) {
     if (closed || item.is_found) return false;
     try {
-      const patch = { ...changes, counted_by: user.email, counted_at: new Date().toISOString() };
+      const now=new Date();
+      const patch = { ...changes, counted_by: user.email, counted_at: now.toISOString() };
       if ('physical_qty' in changes) patch.physical_qty = parsePhysicalQuantity(changes.physical_qty);
+      if(countTeamEnabled)patch.count_team='physical_qty' in changes?(patch.physical_qty===null?null:team.capture(now)):rebindCountTeam(item.count?.count_team,now);
       if ('condition_qty' in changes) patch.condition_qty = parsePhysicalQuantity(changes.condition_qty) ?? 0;
       const updated = await updateGroupCount(item, patch, assignmentScope);
       setGroupCounts(current => current.some(row => row.id === updated.id)
@@ -359,7 +364,8 @@ export default function CountPage({ user, campaignId, locationId, selectedGroup,
       material_condition: foundForm.material_condition,
       condition_qty: affected,
       comment: foundForm.comment.trim(),
-      registered_by: user.email
+      registered_by: user.email,
+      ...(countTeamEnabled?{count_team:team.capture(new Date())}:{})
     },assignmentScope);
     setFoundItems(rows=>rows.some(row=>row.id===saved.id)?rows.map(row=>row.id===saved.id?saved:row):[...rows,saved]);
 
@@ -374,7 +380,7 @@ export default function CountPage({ user, campaignId, locationId, selectedGroup,
     if (closed || !item.is_found || !item.found_record) return false;
     try {
       const patch = { ...changes };
-      if ('physical_qty' in changes) patch.physical_qty = parsePhysicalQuantity(changes.physical_qty) ?? 0;
+      if ('physical_qty' in changes) {patch.physical_qty = parsePhysicalQuantity(changes.physical_qty) ?? 0;if(countTeamEnabled)patch.count_team=team.capture(new Date());}
       if ('condition_qty' in changes) patch.condition_qty = parsePhysicalQuantity(changes.condition_qty) ?? 0;
       const updated = await patchFoundItem(item.id, patch, assignmentScope);
       setFoundItems(currentRows => currentRows.map(row => row.id === updated.id ? updated : row));
@@ -446,6 +452,7 @@ export default function CountPage({ user, campaignId, locationId, selectedGroup,
         </div>
       </div>
 
+      {team.enabled&&<div className="info-box"><strong>Equipo de conteo · {location.assigned_group}</strong><p>Selecciona la fecha y el turno de trabajo una vez por grupo. Los integrantes se conservan en cada conteo; si cambia el equipo, actualízalo antes de continuar.</p><div className="button-row"><label>Fecha del turno<input type="date" max={bogotaDate()} value={team.date} disabled={team.busy||quickBusy||quickDirty} onChange={e=>team.choose(e.target.value,team.shift)}/></label><label>Turno<select value={team.shift} disabled={team.busy||quickBusy||quickDirty} onChange={e=>team.choose(team.date,e.target.value)}><option value="">Seleccionar turno</option><option value="dia">Día</option><option value="noche">Noche</option></select></label><button type="button" className="secondary-button" disabled={team.busy||!team.shift||quickBusy||quickDirty} onClick={team.refresh}>Actualizar equipo</button></div>{team.snapshot&&<p>{team.snapshot.members.join(' · ')}</p>}<small>{team.message||'Sin equipo verificado: puedes contar, pero no se atribuirán integrantes.'}</small></div>}
       {closed && <div className="info-box" role="status">Ubicación finalizada: consulta en solo lectura. Si necesitas realizar una corrección, solicita al administrador la reapertura de esta ubicación.</div>}
       {blind&&<p className="info-box">Conteo ciego: registra lo observado físicamente. Las diferencias se revisan en conciliación.</p>}
       <div className="stats-grid six-cols">

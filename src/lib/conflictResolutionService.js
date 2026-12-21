@@ -17,7 +17,7 @@ export async function resolveCountConflict(user,row,choice){
   if(!observed?.updated_at)throw Error('No existe una versión remota verificable. Sincroniza de nuevo.');
   const [location]=await getLocationsByIds([expected.location_id]);
   assertCountAssignment(location,{user:profile,group:location?.assigned_group});
-  const candidate={physical_qty:expected.physical_qty,condition_qty:expected.condition_qty??0,material_condition:expected.material_condition||'buen_estado',comment:expected.comment||'',device_id:countDeviceId()};
+  const candidate={physical_qty:expected.physical_qty,condition_qty:expected.condition_qty??0,material_condition:expected.material_condition||'buen_estado',comment:expected.comment||'',device_id:countDeviceId(),...(expected.count_team?{count_team:expected.count_team}:{})};
   const {data,error}=await supabase.rpc('inventory_resolve_count',{p_id:expected.id,p_revision:observed.updated_at,p_choice:choice,p_group:location?.assigned_group??null,p_proposed:candidate});
   if(error){
    const latest=await supabase.from('group_counts').select('*').eq('id',expected.id).maybeSingle();

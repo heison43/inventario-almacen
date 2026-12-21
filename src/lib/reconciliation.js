@@ -1,3 +1,4 @@
+import {countTeamGroup,countTeamLabel,parseCountTeam} from './countTeamRules.js';
 import * as XLSX from 'xlsx';
 import { evidenceExportStatus } from './photoRemoteRules.js';
 import {
@@ -133,7 +134,8 @@ export function buildMaterialLookupFromRows({snapshots,groupCounts,foundItems,lo
       status: getStatusFromDifference(physicalQty, item.system_qty),
       counted_by: count?.counted_by || '',
       counted_at: count?.counted_at || '',
-      assigned_group: location?.assigned_group || '',
+      assigned_group: countTeamGroup(count,location?.assigned_group),
+      count_team: count?.count_team??null,
       material_condition: count?.material_condition || 'buen_estado',
       condition_qty: count?.condition_qty ?? 0,
       comment: count?.comment || '',
@@ -167,8 +169,9 @@ export function buildMaterialLookupFromRows({snapshots,groupCounts,foundItems,lo
       difference: Number(found.physical_qty || 0),
       status: 'encontrado',
       counted_by: found.registered_by || '',
-      counted_at: found.created_at || '',
-      assigned_group: location?.assigned_group || '',
+      counted_at: parseCountTeam(found.count_team)?.observed_at || found.created_at || '',
+      assigned_group: countTeamGroup(found,location?.assigned_group),
+      count_team: found.count_team??null,
       material_condition: found.material_condition || 'buen_estado',
       condition_qty: found.condition_qty ?? 0,
       comment: found.comment || '',
@@ -252,7 +255,8 @@ export function buildReconciliationFromRows({snapshots,groupCounts,foundItems,lo
       status,
       counted_by: count?.counted_by || '',
       counted_at: count?.counted_at || '',
-      assigned_group: locationMap.get(item.location_id)?.assigned_group || '',
+      assigned_group: countTeamGroup(count,locationMap.get(item.location_id)?.assigned_group),
+      count_team:count?.count_team??null,
       material_condition: count?.material_condition || 'buen_estado',
       condition_qty: count?.condition_qty ?? 0,
       comment: count?.comment || '',
@@ -282,8 +286,9 @@ export function buildReconciliationFromRows({snapshots,groupCounts,foundItems,lo
       difference: found.physical_qty,
       status: 'encontrado',
       counted_by: found.registered_by || '',
-      counted_at: found.created_at || '',
-      assigned_group: locationMap.get(found.location_id)?.assigned_group || '',
+      counted_at: parseCountTeam(found.count_team)?.observed_at || found.created_at || '',
+      assigned_group: countTeamGroup(found,locationMap.get(found.location_id)?.assigned_group),
+      count_team:found.count_team??null,
       material_condition: found.material_condition || 'buen_estado',
       condition_qty: found.condition_qty ?? 0,
       comment: found.comment || '',
@@ -347,7 +352,7 @@ export function buildReconciliationWorkbook(rows, evidenceIndex = null) {
       Diferencia: row.difference ?? '',
       Estado: row.status,
       UsuarioConteo: row.counted_by || '',
-      GrupoConteo: row.assigned_group || '',
+      GrupoConteo: countTeamLabel(row),
       FechaConteo: fecha,
       HoraConteo: hora,
       EstadoFisico: labels[row.material_condition] || labels.buen_estado,
@@ -359,6 +364,7 @@ export function buildReconciliationWorkbook(rows, evidenceIndex = null) {
   });
 
   const worksheet = XLSX.utils.json_to_sheet(exportRows);
+  if(rows.some(r=>parseCountTeam(r.count_team))){worksheet['!cols']=Array.from({length:21},(_,i)=>i===13?{wch:65}:{});}
   const workbook = XLSX.utils.book_new();
   XLSX.utils.book_append_sheet(workbook, worksheet, 'Conciliacion');
   return workbook;

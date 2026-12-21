@@ -1,3 +1,4 @@
+import {countTeamDescription} from '../lib/countTeamRules.js';
 import { Download, RefreshCw, Search } from 'lucide-react';
 import PeriodLookupPanel from '../components/PeriodLookupPanel.jsx';
 import {periodLookupEnabled} from '../lib/periodLookup.js';
@@ -181,7 +182,7 @@ function LocalLookupPage({ user }) {
                     <td>{row.warehouse || ''}</td>
                     <td>{row.zone || ''}</td>
                     <td><strong>{row.location || ''}</strong></td>
-                    <td>{row.assigned_group || 'Sin grupo'}</td>
+                    <td>{countTeamDescription(row)}</td>
                     <td><strong>{row.material_code}</strong></td>
                     <td>{row.material_name || ''}</td>
                     <td>{row.unit || ''}</td>
