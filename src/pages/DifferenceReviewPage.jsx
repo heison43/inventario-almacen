@@ -21,6 +21,7 @@ import {
   replaceReviewWmsFromFile,
   saveItemRecount
 } from '../lib/reviewService.js';
+import {listHistoricalReviewBatches} from '../lib/periodLookup.js';
 import { formatNumber } from '../lib/utils.js';
 
 const EMPTY_FORM = {
@@ -31,7 +32,7 @@ const EMPTY_FORM = {
   wmsCutAt: ''
 };
 
-export default function DifferenceReviewPage({ user,periodId }) {
+export default function DifferenceReviewPage({ user,periodId,historical=false }) {
   const [batches, setBatches] = useState([]);
   const [selectedBatchId, setSelectedBatchId] = useState('');
   const [view, setView] = useState({ batch: null, items: [], summary: emptySummary() });
@@ -50,7 +51,7 @@ export default function DifferenceReviewPage({ user,periodId }) {
   const isAdmin = user?.role === 'admin';
 
   useEffect(() => {
-    loadBatches();
+    loadBatches().catch(error=>setMessage(error.message));
   }, []);
 
   useEffect(() => {
@@ -59,7 +60,7 @@ export default function DifferenceReviewPage({ user,periodId }) {
   }, [selectedBatchId]);
 
   async function loadBatches(preferredId = '') {
-    const rows = (await listReviewBatches()).filter(row=>periodId===undefined||row.inventory_period===periodId);
+    const rows = (historical?await listHistoricalReviewBatches(user,periodId):await listReviewBatches()).filter(row=>periodId===undefined||row.inventory_period===periodId);
     setBatches(rows);
     const nextId = preferredId || selectedBatchId || rows[0]?.id || '';
     if (nextId && rows.some((row) => row.id === nextId)) setSelectedBatchId(nextId);
@@ -70,7 +71,7 @@ export default function DifferenceReviewPage({ user,periodId }) {
     setLoading(true);
     setMessage('Preparando información de WMS e historial de inventario...');
     try {
-      const result = await buildReviewBatchView(batchId,periodId);
+      const result = await buildReviewBatchView(batchId,periodId,{historical,user});
       setView(result);
       setReviewForms(Object.fromEntries(result.items.map((item) => [item.id, {
         lines: item.recount_lines?.length
@@ -93,6 +94,7 @@ export default function DifferenceReviewPage({ user,periodId }) {
   }
 
   async function refreshRemote() {
+    if(historical){setRefreshing(true);try{await loadBatches(selectedBatchId);if(selectedBatchId)await loadBatchView(selectedBatchId);}catch(error){setMessage(error.message);}finally{setRefreshing(false);}return;}
     setRefreshing(true);
     setMessage('Actualizando grupos de revisión desde Supabase...');
     try {
@@ -107,6 +109,7 @@ export default function DifferenceReviewPage({ user,periodId }) {
 
   async function createBatch(event) {
     event.preventDefault();
+    if(historical)return;
     setLoading(true);
     setMessage('Importando códigos y existencia actual de WMS...');
     try {
@@ -136,6 +139,7 @@ export default function DifferenceReviewPage({ user,periodId }) {
   }
 
   async function updateWms() {
+    if(historical)return;
     if (!selectedBatchId || !replaceWmsFile) {
       setMessage('Selecciona una nueva descarga WMS para actualizar el grupo.');
       return;
@@ -155,6 +159,7 @@ export default function DifferenceReviewPage({ user,periodId }) {
   }
 
   async function removeBatch(batch) {
+    if(historical)return;
     const confirmed = window.confirm(`¿Eliminar el grupo de revisión “${batch.name}”? Esta acción elimina únicamente este módulo y no toca las campañas de inventario.`);
     if (!confirmed) return;
     setLoading(true);
@@ -213,6 +218,7 @@ export default function DifferenceReviewPage({ user,periodId }) {
   }
 
   async function saveReview(item) {
+    if(historical)return;
     const values = reviewForms[item.id] || {};
     setLoading(true);
     setMessage(`Guardando revisión del código ${item.material_code}...`);
@@ -243,13 +249,13 @@ export default function DifferenceReviewPage({ user,periodId }) {
         <div className="section-title">
           <div>
             <h2>Revisión de diferencias</h2>
-            <p>Agrupa códigos prioritarios, cruza el WMS actual con el historial del inventario y registra el segundo conteo.</p>
+            <p>{historical?'Revisiones archivadas y referencia WMS del corte registrado. Solo lectura.':'Agrupa códigos prioritarios, cruza el WMS actual con el historial del inventario y registra el segundo conteo.'}</p>
           </div>
           <div className="button-row">
             <button className="secondary-button" onClick={refreshRemote} disabled={refreshing || loading}>
               <RefreshCw size={16} /> {refreshing ? 'Actualizando...' : 'Actualizar grupos'}
             </button>
-            {isAdmin && (
+            {isAdmin && !historical && (
               <button className="primary-button" onClick={() => setShowCreate((current) => !current)}>
                 <Plus size={16} /> Nuevo grupo
               </button>
@@ -259,7 +265,7 @@ export default function DifferenceReviewPage({ user,periodId }) {
 
         {message && <div className="info-box">{message}</div>}
 
-        {isAdmin && showCreate && (
+        {isAdmin && !historical && showCreate && (
           <form className="review-create-card" onSubmit={createBatch}>
             <div className="form-grid three-cols">
               <label>
@@ -320,7 +326,7 @@ export default function DifferenceReviewPage({ user,periodId }) {
                 <small>{reviewTypeLabel(batch.review_type)} · {formatDate(batch.wms_cut_at)}</small>
               </span>
             </button>
-          )) : <div className="empty-box">Todavía no hay grupos de revisión. Crea el primero con los archivos de códigos y WMS.</div>}
+          )) : <div className="empty-box">No hay grupos de revisión para el inventario seleccionado.</div>}
         </div>
       </div>
 
@@ -451,14 +457,14 @@ export default function DifferenceReviewPage({ user,periodId }) {
                                     <td>{row.difference === null || row.difference === undefined ? '' : formatSigned(row.difference)}</td>
                                     <td>{row.comment || ''}</td>
                                   </tr>
-                                )) : <tr><td colSpan="6" className="empty-cell">No hay historial local para este código. Usa “Actualizar base” en Consulta rápida si necesitas traer información reciente.</td></tr>}
+                                )) : <tr><td colSpan="6" className="empty-cell">No hay registros de inventario para este código en el período seleccionado.</td></tr>}
                               </tbody>
                             </table>
                           </div>
                         </div>
                       </div>
 
-                      <div className="review-recount-form">
+                      {historical?<div className="review-recount-form"><h3>Reconteo histórico</h3><p>Resultado: {resultLabel(item.recount?.result||'pendiente')} · Total: {formatOptional(item.recount_total)} · Responsable: {item.recount?.responsible||'—'}</p><p>{item.recount?.comment||'Sin observaciones'}</p>{item.recount_lines.map((line,i)=><p key={line.id||i}>{line.location||'Sin ubicación'} · {formatOptional(line.qty)} · {line.line_comment||''}</p>)}</div>:<div className="review-recount-form">
                         <div className="review-recount-heading">
                           <div>
                             <h3>Segunda revisión</h3>
@@ -544,7 +550,7 @@ export default function DifferenceReviewPage({ user,periodId }) {
                             <Save size={16} /> Guardar revisión
                           </button>
                         </div>
-                      </div>
+                      </div>}
                     </div>
                   )}
                 </article>

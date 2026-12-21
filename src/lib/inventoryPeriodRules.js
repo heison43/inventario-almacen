@@ -78,3 +78,8 @@ export function validateGeneralDraft(input){
  if(!/^\d{4}-\d{2}-\d{2}$/.test(cut_date)||!Number.isFinite(date.valueOf())||date.toISOString().slice(0,10)!==cut_date)throw Error('Selecciona una fecha de corte válida.');
  return {name,notes,cut_date};
 }
+
+// Historical selection is separate from the active write scope.
+export function selectableReportPeriods(periods){return periods.filter(p=>['active','archived'].includes(p.status));}
+export function reportPeriod(periods,id){return selectableReportPeriods(periods).find(p=>p.id===id)||null;}
+export function scopeHistoricalRows(rows,ids){const allowed=new Set(ids);if(rows.some(r=>!allowed.has(r.campaign_id)))throw Error('Respuesta histórica fuera del inventario seleccionado.');return rows.map(r=>({...r,sync_status:'synced'}));}

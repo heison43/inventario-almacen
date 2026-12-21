@@ -2,7 +2,7 @@ import {useEffect,useRef,useState} from 'react';
 import {Camera} from 'lucide-react';
 import {listCampaigns} from '../lib/db.js';
 import {listRemoteEvidence} from '../lib/photoRemote.js';
-import {periodLookupEnabled,listInventoryPeriods} from '../lib/periodLookup.js';
+import {periodLookupEnabled,listInventoryPeriods,listReportCampaigns} from '../lib/periodLookup.js';
 import EvidenceViewer from '../components/EvidenceViewer.jsx';
 
 export default function EvidenceGalleryPage({user}){
@@ -19,7 +19,7 @@ export default function EvidenceGalleryPage({user}){
   catch(err){if(version.current===request)setError(err.message);}
   finally{if(version.current===request)setBusy(false);}
  }
- useEffect(()=>{let active=true;listCampaigns().then(r=>{if(active)setCampaigns(r);}).catch(()=>{});if(periodLookupEnabled)listInventoryPeriods(user).then(r=>{if(active)setPeriods(r);}).catch(e=>{if(active)setError(e.message);});else load(0,filters);return()=>{active=false;version.current++;};},[user.id]);
+ useEffect(()=>{let active=true;(periodLookupEnabled?listReportCampaigns(user):listCampaigns()).then(r=>{if(active)setCampaigns(r);}).catch(()=>{});if(periodLookupEnabled)listInventoryPeriods(user).then(r=>{if(active)setPeriods(r);}).catch(e=>{if(active)setError(e.message);});else load(0,filters);return()=>{active=false;version.current++;};},[user.id]);
  const campaignNames=new Map(campaigns.map(c=>[c.id,c.name]));
  return <section className="panel-card wide-card">
   <div className="section-title"><div><h2>Evidencias fotográficas</h2><p>Fotografías sincronizadas por todos los dispositivos. Visualización privada, sin descargar archivos para revisarlos.</p></div></div>

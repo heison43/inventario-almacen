@@ -1,7 +1,8 @@
 import { Camera, ChevronLeft, ChevronRight, Download, RefreshCw, Search } from 'lucide-react';
 import { useDeferredValue, useEffect, useMemo, useRef, useState } from 'react';
 import { listCampaigns, listLocations } from '../lib/db.js';
-import { buildReconciliation, exportReconciliationXlsx } from '../lib/reconciliation.js';
+import { buildReconciliation, buildReconciliationFromRows, exportReconciliationXlsx } from '../lib/reconciliation.js';
+import {listHistoricalCampaigns,readHistoricalBundle} from '../lib/periodLookup.js';
 import { findLocationDifferences } from '../lib/locationDifferences.js';
 import { summarizeInventory } from '../lib/inventoryMetrics.js';
 import { exportInventoryAnalysisXlsx } from '../lib/analysisExport.js';
@@ -15,9 +16,9 @@ import EvidenceViewer from '../components/EvidenceViewer.jsx';
 
 const DEFAULT_PAGE_SIZE = 50;
 
-export default function ReconciliationPage({ selectedCampaignId,user,periodId }) {
+export default function ReconciliationPage({ selectedCampaignId,user,periodId,historical=false }) {
   const [campaigns, setCampaigns] = useState([]);
-  const [campaignMode, setCampaignMode] = useState(selectedCampaignId ? 'selected' : 'all');
+  const [campaignMode, setCampaignMode] = useState(selectedCampaignId||historical ? 'selected' : 'all');
   const [selectedCampaignIds, setSelectedCampaignIds] = useState(selectedCampaignId ? [selectedCampaignId] : []);
   const [rows, setRows] = useState([]);
   const [loadedSelection,setLoadedSelection]=useState(null);
@@ -62,9 +63,9 @@ export default function ReconciliationPage({ selectedCampaignId,user,periodId })
   async function loadCampaigns() {
     setLoading(true);
     try {
-      const campaignRows = await listCampaigns({periodId});
+      const campaignRows = historical?await listHistoricalCampaigns(user,periodId):await listCampaigns({periodId});
       setCampaigns(campaignRows);
-      if (!selectedCampaignId && !selectedCampaignIds.length) setCampaignMode('all');
+      if (!historical&&!selectedCampaignId && !selectedCampaignIds.length) setCampaignMode('all');
     } catch (error) {
       setMessage(error?.message || 'No fue posible cargar las campañas locales.');
     } finally {
@@ -90,13 +91,13 @@ export default function ReconciliationPage({ selectedCampaignId,user,periodId })
       const campaignMap = new Map(sourceCampaigns.map((campaign) => [campaign.id, campaign]));
       const results = [];
 
+      const historicalBundle=historical?await readHistoricalBundle(user,periodId,validIds):null;
+      if(request!==reconciliationRequest.current)return;
       // Se procesa campaña por campaña para evitar picos de memoria en celulares.
       for (const id of validIds) {
         if(request!==reconciliationRequest.current)return;
-        const [result, campaignLocations] = await Promise.all([
-          buildReconciliation(id),
-          listLocations(id)
-        ]);
+        const campaignLocations=historical?historicalBundle.locations.filter(r=>r.campaign_id===id):await listLocations(id);
+        const result=historical?buildReconciliationFromRows({snapshots:historicalBundle.snapshots.filter(r=>r.campaign_id===id),groupCounts:historicalBundle.groupCounts.filter(r=>r.campaign_id===id),foundItems:historicalBundle.foundItems.filter(r=>r.campaign_id===id),locations:campaignLocations}):await buildReconciliation(id);
         const campaign = campaignMap.get(id);
         results.push({
           id,
@@ -138,6 +139,7 @@ export default function ReconciliationPage({ selectedCampaignId,user,periodId })
   }
 
   async function refreshFromSupabase() {
+    if(historical){setRefreshing(true);setMessage('');try{await loadCampaigns();}finally{setRefreshing(false);}return;}
     if (!isSupabaseConfigured) {
       setMessage('Supabase no está configurado. Se conserva la información local disponible.');
       return;
@@ -266,8 +268,9 @@ export default function ReconciliationPage({ selectedCampaignId,user,periodId })
         </div>
       </div>
 
+      {historical&&<p className="info-box">Datos históricos confirmados del servidor. Selecciona una o varias campañas, o cambia a Todas las campañas para consultar y exportar el consolidado del período.</p>}
       {message && <div className="info-box">{message}</div>}
-      {loading && <div className="info-box">Preparando conciliación local. No cierres la página...</div>}
+      {loading && <div className="info-box">Preparando conciliación del inventario seleccionado...</div>}
 
       <div className="form-grid three-cols">
         <label>
@@ -357,7 +360,7 @@ export default function ReconciliationPage({ selectedCampaignId,user,periodId })
           </tbody></table></div>
           <h3>Novedades físicas por tipo</h3>
           {metrics.conditions.length?<div className="table-wrap"><table><thead><tr><th>Estado</th><th>Registros</th></tr></thead><tbody>{metrics.conditions.map(item=><tr key={item.condition}><td>{item.condition==='sin_clasificar'?'Cantidad afectada sin clasificar':conditionLabel(item.condition)}</td><td>{item.count}</td></tr>)}</tbody></table></div>:<p>No se observan novedades físicas en los registros contados válidos.</p>}
-          <p>Se cuentan registros, no se suman cantidades de distintas UM ni valores de inventarios de fechas diferentes. La cobertura depende de la base disponible en este navegador; no es una certificación de todo el inventario.</p>
+          <p>Se cuentan registros, no se suman cantidades de distintas UM ni valores de inventarios de fechas diferentes. La cobertura corresponde a las campañas seleccionadas; las ubicaciones no contadas permanecen pendientes.</p>
         </>}
       </details>
 

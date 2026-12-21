@@ -219,7 +219,10 @@ export async function buildReconciliation(campaignId) {
     listFoundItemsByCampaign(campaignId),
     listLocations(campaignId)
   ]);
+  return buildReconciliationFromRows({snapshots,groupCounts,foundItems,locations});
+}
 
+export function buildReconciliationFromRows({snapshots,groupCounts,foundItems,locations}) {
   const countMap = new Map(groupCounts.map((count) => [count.id, count]));
   const locationMap = new Map(locations.map((location) => [location.id, location]));
   const groupedSnapshot = buildGroupedSnapshot(snapshots);

@@ -1,7 +1,7 @@
 import {useEffect,useRef,useState} from 'react';
 import {supabase} from '../lib/supabaseClient.js';
 import {listCampaigns} from '../lib/db.js';
-import {periodLookupEnabled,listInventoryPeriods} from '../lib/periodLookup.js';
+import {periodLookupEnabled,listInventoryPeriods,listReportCampaigns} from '../lib/periodLookup.js';
 const labels={INSERT:'Registro inicial',UPDATE:'Modificación',DELETE:'Eliminación',KEEP_REMOTE:'Conservar servidor',REPLACE_REMOTE:'Reemplazo confirmado'};
 const qty=v=>v?.physical_qty==null?'—':String(v.physical_qty);
 export default function CountHistoryPage({user}){
@@ -24,7 +24,7 @@ export default function CountHistoryPage({user}){
   }catch(err){if(request.current===generation)setError(err.message);}
   finally{if(request.current===generation)setBusy(false);}
  }
- useEffect(()=>{let active=true;listCampaigns().then(r=>{if(active)setCampaigns(r);}).catch(()=>{});if(periodLookupEnabled)listInventoryPeriods(user).then(r=>{if(active)setPeriods(r);}).catch(e=>{if(active)setError(e.message);});load();return()=>{active=false;request.current++;};},[user?.id]);
+ useEffect(()=>{let active=true;(periodLookupEnabled?listReportCampaigns(user):listCampaigns()).then(r=>{if(active)setCampaigns(r);}).catch(()=>{});if(periodLookupEnabled)listInventoryPeriods(user).then(r=>{if(active)setPeriods(r);}).catch(e=>{if(active)setError(e.message);});load();return()=>{active=false;request.current++;};},[user?.id]);
  const names=new Map(campaigns.map(c=>[c.id,c.name]));
  const periodNames=new Map(periods.map(p=>[p.id,p.name]));
  const campaignPeriods=new Map(campaigns.map(c=>[c.id,periodNames.get(c.inventory_period)||c.inventory_period]));

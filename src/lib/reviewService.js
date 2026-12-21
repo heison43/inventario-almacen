@@ -26,7 +26,8 @@ import {
   saveReviewRecountLines,
   saveReviewWmsStock
 } from './db.js';
-import { buildMaterialLookup } from './reconciliation.js';
+import {readHistoricalBundle,readHistoricalReview} from './periodLookup.js';
+import { buildMaterialLookup,buildMaterialLookupFromRows } from './reconciliation.js';
 import {makeActiveWriteScope,requireActiveInventoryPeriod} from './inventoryPeriodRules.js';
 import {summarizeByPeriodAndUnit} from './periodLookupRules.js';
 const periodMode=()=>import.meta.env?.VITE_ENABLE_INVENTORY_PERIODS==='true';
@@ -305,7 +306,8 @@ function summarizeWmsForCode(rows) {
   return Array.from(byLocation.values()).sort((a, b) => String(a.location).localeCompare(String(b.location)));
 }
 
-export async function buildReviewBatchView(batchId,periodId) {
+export async function buildReviewBatchView(batchId,periodId,{historical=false,user}={}) {
+  if(historical){const [data,bundle]=await Promise.all([readHistoricalReview(user,periodId,batchId),readHistoricalBundle(user,periodId)]);return enrichReviewBatch(data,periodId,code=>Promise.resolve(buildMaterialLookupFromRows({snapshots:bundle.snapshots.filter(r=>r.material_code===code),groupCounts:bundle.groupCounts.filter(r=>r.material_code===code),foundItems:bundle.foundItems.filter(r=>r.material_code===code),locations:bundle.locations,campaigns:bundle.campaigns})));}
   const [batch, items, wmsRows, recounts, recountLines] = await Promise.all([
     getReviewBatch(batchId),
     listReviewItems(batchId),
@@ -316,6 +318,9 @@ export async function buildReviewBatchView(batchId,periodId) {
   if (!batch) return { batch: null, items: [], summary: emptyBatchSummary() };
   if(periodMode()&&(!periodId||batch.inventory_period!==periodId))throw Error('La revisión no corresponde al inventario seleccionado.');
 
+  return enrichReviewBatch({batch,items,wmsRows,recounts,recountLines},periodId,code=>buildMaterialLookup(code,periodMode()?periodId:undefined));
+}
+async function enrichReviewBatch({batch,items,wmsRows,recounts,recountLines},periodId,lookup){
   const wmsByCode = new Map();
   for (const row of wmsRows) {
     if (!wmsByCode.has(row.material_code)) wmsByCode.set(row.material_code, []);
@@ -329,7 +334,7 @@ export async function buildReviewBatchView(batchId,periodId) {
   }
 
   const enriched = await Promise.all(items.map(async (item) => {
-    const inventory = await buildMaterialLookup(item.material_code,periodMode()?periodId:undefined);
+    const inventory = await lookup(item.material_code);
     if(periodMode()){
       const groups=summarizeByPeriodAndUnit(inventory.rows,[{id:periodId,name:periodId}]);
       const one=groups.length===1?groups[0]:null;
@@ -628,8 +633,8 @@ export async function deleteReviewBatchEverywhere(batchId) {
   }
 }
 
-export async function exportReviewBatchXlsx(batchId,periodId) {
-  const view = await buildReviewBatchView(batchId,periodId);
+export async function exportReviewBatchXlsx(batchId,periodId,options={}) {
+  const view = options.view||await buildReviewBatchView(batchId,periodId,options);
   if (!view.batch) throw new Error('No se encontró el grupo para exportar.');
 
   const summaryRows = view.items.map((item) => ({

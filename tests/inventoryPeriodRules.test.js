@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {validateCycleDraft,validateGeneralDraft,activeInventoryPeriods,requireActiveInventoryPeriod,campaignsForPeriod,campaignInActivePeriod,makeActiveWriteScope,partitionPendingQueue,backupCampaignMatches,visibleLookupCampaigns} from '../src/lib/inventoryPeriodRules.js';
+import {validateCycleDraft,validateGeneralDraft,activeInventoryPeriods,requireActiveInventoryPeriod,campaignsForPeriod,campaignInActivePeriod,makeActiveWriteScope,partitionPendingQueue,backupCampaignMatches,visibleLookupCampaigns,selectableReportPeriods,reportPeriod,scopeHistoricalRows} from '../src/lib/inventoryPeriodRules.js';
 test('valid cycle draft uses only accepted input fields; identity and state belong to server',()=>{
  const value=validateCycleDraft({name:'  Alto valor  ',category:'high_value',cut_date:'2026-12-21',notes:'  Piloto  ',id:'2026',kind:'general',status:'archived'});
  assert.deepEqual(value,{name:'Alto valor',category:'high_value',cut_date:'2026-12-21',notes:'Piloto'});
@@ -55,3 +55,6 @@ test('general inventories allow personalized names and dates, not client identit
  assert.deepEqual(validateGeneralDraft({name:' General enero 2027 ',cut_date:'2027-01-10',notes:' alcance ',id:'2026',status:'active'}),{name:'General enero 2027',cut_date:'2027-01-10',notes:'alcance'});
  assert.throws(()=>validateGeneralDraft({name:'General',cut_date:'2027-02-30'}),/fecha/);
 });
+
+test('archived exercises are consultable but never writable',()=>{const p=[{id:'old',kind:'general',status:'archived'},{id:'new',kind:'general',status:'active'},{id:'future',kind:'general',status:'planned'},{id:'cancel',kind:'cyclic',status:'cancelled'}];assert.deepEqual(selectableReportPeriods(p).map(x=>x.id),['old','new']);assert.equal(reportPeriod(p,'old').status,'archived');assert.equal(reportPeriod(p,'future'),null);assert.throws(()=>requireActiveInventoryPeriod(p,'old'));assert.equal(makeActiveWriteScope(p,[{id:'a',inventory_period:'old'}],[{id:'a',inventory_period:'old'}]).permits('a'),false);});
+test('historical response is restricted to requested campaigns and never mutates source',()=>{const row={campaign_id:'a',physical_qty:0};assert.deepEqual(scopeHistoricalRows([row],['a']),[{...row,sync_status:'synced'}]);assert.equal(row.sync_status,undefined);assert.throws(()=>scopeHistoricalRows([{campaign_id:'b'}],['a']),/fuera/);});

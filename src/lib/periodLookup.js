@@ -3,7 +3,7 @@ import {supabase,isSupabaseConfigured} from './supabaseClient.js';
 import {getCurrentProfile} from './authService.js';
 import {buildMaterialLookupFromRows,buildReconciliationWorkbook} from './reconciliation.js';
 import {summarizeByPeriodAndUnit} from './periodLookupRules.js';
-import {validateCycleDraft,validateGeneralDraft,visibleLookupCampaigns,makeActiveWriteScope} from './inventoryPeriodRules.js';
+import {validateCycleDraft,validateGeneralDraft,visibleLookupCampaigns,makeActiveWriteScope,scopeHistoricalRows} from './inventoryPeriodRules.js';
 import {validatePeriodTransition,assertLocalCloseReady} from './periodLifecycleRules.js';
 import {getPendingInventorySummary,listGroupConflicts,listCampaigns,listReviewBatches} from './db.js';
 import {listOwnerEvidence} from './photoEvidence.js';
@@ -145,4 +145,44 @@ export async function cancelEmptyInventory(user,periodId,reason){
  if(error)throw Error(error.message+'. Actualiza el listado antes de reintentar.');
  if(data?.period?.id!==periodId||data.period.status!=='cancelled'||!data.audit_id)throw Error('No se confirmó la eliminación. Actualiza el listado antes de reintentar.');
  return data;
+}
+
+export async function listReportCampaigns(user){
+ await verifiedUser(user);
+ if(user.role!=='admin')throw Error('Se requiere administrador.');
+ return allRows('campaigns',q=>q);
+}
+async function verifyArchived(user,periodId){
+ await verifiedUser(user);
+ if(user.role!=='admin'||!(await listInventoryPeriods(user)).some(p=>p.id===periodId&&p.status==='archived'))throw Error('Selecciona un inventario histórico verificado con una cuenta administrativa.');
+}
+export async function listHistoricalCampaigns(user,periodId){
+ await verifyArchived(user,periodId);
+ return allRows('campaigns',q=>q.eq('inventory_period',periodId));
+}
+// Download only when a historical report is explicitly requested. Never touch IndexedDB.
+export async function readHistoricalBundle(user,periodId,requestedIds=null){
+ const campaigns=(await listHistoricalCampaigns(user,periodId)).filter(c=>requestedIds===null||requestedIds.includes(c.id));
+ const ids=campaigns.map(c=>c.id);
+ if(requestedIds!==null&&new Set(requestedIds).size!==ids.length)throw Error('Hay campañas que no pertenecen al inventario histórico.');
+ const tables=['campaign_locations','inventory_snapshot','group_counts','found_items'];
+ const output={};
+ await Promise.all(tables.map(async table=>{
+  const rows=[];
+  for(let i=0;i<ids.length;i+=30)rows.push(...await allRows(table,q=>q.in('campaign_id',ids.slice(i,i+30))));
+  output[table]=scopeHistoricalRows(rows,ids);
+ }));
+ await verifyArchived(user,periodId);
+ return {campaigns:campaigns.map(c=>({...c,sync_status:'synced'})),locations:output.campaign_locations,snapshots:output.inventory_snapshot,groupCounts:output.group_counts,foundItems:output.found_items};
+}
+export async function listHistoricalReviewBatches(user,periodId){
+ await verifyArchived(user,periodId);
+ return allRows('review_batches',q=>q.eq('inventory_period',periodId));
+}
+export async function readHistoricalReview(user,periodId,batchId){
+ const batch=(await listHistoricalReviewBatches(user,periodId)).find(b=>b.id===batchId);
+ if(!batch)throw Error('Grupo de revisión histórico no disponible.');
+ const [items,wmsRows,recounts,recountLines]=await Promise.all(['review_items','review_wms_stock','review_recounts','review_recount_lines'].map(t=>allRows(t,q=>q.eq('batch_id',batchId))));
+ await verifyArchived(user,periodId);
+ return {batch,items,wmsRows,recounts,recountLines};
 }
