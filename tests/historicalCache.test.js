@@ -1,0 +1,20 @@
+import 'fake-indexeddb/auto';
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import {readHistoryCache,storeHistoryCache,clearHistoryCache} from '../src/lib/historicalCache.js';
+import {historyScope} from '../src/lib/historicalReadRules.js';
+test('complete campaign cache survives separate reads, isolates projects/accounts/periods, and refresh does not delete other scopes',async()=>{
+ const user={id:'admin',role:'admin'},a=historyScope('test',user,'2026'),b=historyScope('prod',user,'2026'),c=historyScope('test',{...user,id:'other'},'2026'),d=historyScope('test',user,'2027');
+ const row={campaign:{id:'camp'},locations:[],snapshots:[{id:'s',campaign_id:'camp'}],groupCounts:[{id:'g',campaign_id:'camp',physical_qty:0}],foundItems:[]};
+ assert.equal(await storeHistoryCache(a,[row]),true);
+ assert.equal(await storeHistoryCache(b,[row]),true);
+ assert.equal((await readHistoryCache(a,['camp'])).get('camp').groupCounts[0].physical_qty,0);
+ assert.equal((await readHistoryCache(c,['camp'])).size,0);
+ assert.equal((await readHistoryCache(d,['camp'])).size,0);
+ const controller=new AbortController();controller.abort();
+ assert.equal(await storeHistoryCache(a,[{...row,campaign:{id:'cancelled'}}],controller.signal),false);
+ assert.equal((await readHistoryCache(a,['cancelled'])).size,0);
+ await clearHistoryCache(a);
+ assert.equal((await readHistoryCache(a,['camp'])).size,0);
+ assert.equal((await readHistoryCache(b,['camp'])).size,1);
+});

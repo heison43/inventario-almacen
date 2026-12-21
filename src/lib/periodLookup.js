@@ -156,7 +156,10 @@ export async function listReportCampaigns(user){
 }
 async function verifyArchived(user,periodId){
  await verifiedUser(user);
- if(user.role!=='admin'||!(await listInventoryPeriods(user)).some(p=>p.id===periodId&&p.status==='archived'))throw Error('Selecciona un inventario histórico verificado con una cuenta administrativa.');
+ if(user.role!=='admin')throw Error('Selecciona un inventario histórico con una cuenta administrativa.');
+ const {data,error}=await supabase.from('inventory_periods').select('id,status').eq('id',periodId).maybeSingle();
+ if(error)throw Error(error.message);
+ if(data?.id!==periodId||data.status!=='archived')throw Error('El inventario histórico no está disponible.');
 }
 export async function listHistoricalCampaigns(user,periodId){
  await verifyArchived(user,periodId);
