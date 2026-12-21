@@ -5,7 +5,7 @@ import {buildMaterialLookupFromRows,buildReconciliationWorkbook} from './reconci
 import {summarizeByPeriodAndUnit} from './periodLookupRules.js';
 import {validateCycleDraft,validateGeneralDraft,visibleLookupCampaigns,makeActiveWriteScope} from './inventoryPeriodRules.js';
 import {validatePeriodTransition,assertLocalCloseReady} from './periodLifecycleRules.js';
-import {getPendingInventorySummary,listGroupConflicts,listCampaigns} from './db.js';
+import {getPendingInventorySummary,listGroupConflicts,listCampaigns,listReviewBatches} from './db.js';
 import {listOwnerEvidence} from './photoEvidence.js';
 import {photoWasConfirmed} from './photoRemoteRules.js';
 
@@ -31,7 +31,7 @@ async function verifiedUser(user){
 }
 export async function listInventoryPeriods(user){
  await verifiedUser(user);
- return allRows('inventory_periods',q=>q);
+ return allRows('inventory_periods',q=>q.neq('status','cancelled'));
 }
 export async function createCyclicInventory(user,draft){
  await verifiedUser(user);
@@ -122,4 +122,27 @@ export async function createGeneralInventory(user,draft){
  const row=Array.isArray(data)?data[0]:data;
  if(!row?.id||row.kind!=='general'||row.status!=='planned')throw Error('No se confirmó la creación. Actualiza el listado antes de reintentar.');
  return row;
+}
+
+export async function listDeletableInventoryPeriods(user){
+ await verifiedUser(user);
+ if(user.role!=='admin')return [];
+ const {data,error}=await supabase.rpc('inventory_deletable_periods');
+ if(error)throw Error(error.message);
+ if(!Array.isArray(data)||data.some(id=>typeof id!=='string'))throw Error('No se pudo verificar cuáles inventarios están vacíos.');
+ return data;
+}
+export async function cancelEmptyInventory(user,periodId,reason){
+ await verifiedUser(user);
+ if(user.role!=='admin'||!periodId)throw Error('Se requiere administrador.');
+ reason=String(reason||'').trim();
+ if(reason.length<10||reason.length>500)throw Error('Indica un motivo de 10 a 500 caracteres.');
+ const project=String(import.meta.env.VITE_SUPABASE_URL||'').replace(/\/$/,'');
+ const [pending,conflicts,photos,campaigns,reviews]=await Promise.all([getPendingInventorySummary(),listGroupConflicts(),listOwnerEvidence(user),listCampaigns(),listReviewBatches()]);
+ assertLocalCloseReady({pending:pending.total,conflicts:conflicts.length,photos:photos.filter(p=>!photoWasConfirmed(p,project)).length});
+ if([...campaigns,...reviews].some(c=>c.inventory_period===periodId))throw Error('Hay campañas o revisiones en la copia local. No se eliminará el inventario.');
+ const {data,error}=await supabase.rpc('inventory_cancel_empty_period',{p_period:periodId,p_reason:reason});
+ if(error)throw Error(error.message+'. Actualiza el listado antes de reintentar.');
+ if(data?.period?.id!==periodId||data.period.status!=='cancelled'||!data.audit_id)throw Error('No se confirmó la eliminación. Actualiza el listado antes de reintentar.');
+ return data;
 }

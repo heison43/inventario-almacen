@@ -341,7 +341,7 @@ export default function AdminDashboard({ user, onOpenReconciliation,onOpenLookup
 
   return (
     <div className="page-grid admin-campaign-page">
-      {periodLookupEnabled&&user?.role==='admin'&&<InventoryPeriodsPanel user={user} onChange={refreshPeriods} onOpenLookup={onOpenLookup}/>}
+      {periodLookupEnabled&&user?.role==='admin'&&<InventoryPeriodsPanel user={user} onChange={refreshPeriods} onOpenLookup={onOpenLookup} campaigns={campaigns}/>}
       {isSupabaseConfigured&&<section className="panel-card"><MaterialCatalogPanel admin/></section>}
       <section className="panel-card wide-card">
         <div className="section-title">
