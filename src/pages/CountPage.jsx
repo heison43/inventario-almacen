@@ -212,6 +212,7 @@ export default function CountPage({ user, campaignId, locationId, selectedGroup,
   const periodBlocked=periodId!==undefined&&!campaignInActivePeriod(campaign,periodId,activePeriods);
   const closed = locationIsClosed(location)||periodBlocked;
   const team=useCountTeam(user,location,closed);
+  const teamBlocked=team.enabled&&!team.ready;
   const blind=shouldHideSystemQuantities(campaign,user);
   const groupedRows = useMemo(() => groupSnapshotRows(snapshotRows, groupCounts, foundItems), [snapshotRows, groupCounts, foundItems]);
 
@@ -284,7 +285,7 @@ export default function CountPage({ user, campaignId, locationId, selectedGroup,
   }, [groupedRows]);
 
   async function saveGroupChange(item, changes) {
-    if (closed || item.is_found) return false;
+    if (closed || item.is_found || teamBlocked) return false;
     try {
       const now=new Date();
       const patch = { ...changes, counted_by: user.email, counted_at: now.toISOString() };
@@ -334,7 +335,7 @@ export default function CountPage({ user, campaignId, locationId, selectedGroup,
 
   async function addFoundItem(event) {
     event.preventDefault();
-    if (closed || loadingLocation || catalogBusy) return;
+    if (closed || loadingLocation || catalogBusy || teamBlocked) return;
     if (!foundForm.material_code.trim() || foundForm.physical_qty === '') {
       setMessage('Para agregar un código nuevo debes ingresar mínimo código y cantidad física.');
       return;
@@ -377,7 +378,7 @@ export default function CountPage({ user, campaignId, locationId, selectedGroup,
 
 
   async function updateFoundItem(item, changes) {
-    if (closed || !item.is_found || !item.found_record) return false;
+    if (closed || !item.is_found || !item.found_record || teamBlocked) return false;
     try {
       const patch = { ...changes };
       if ('physical_qty' in changes) {patch.physical_qty = parsePhysicalQuantity(changes.physical_qty) ?? 0;if(countTeamEnabled)patch.count_team=team.capture(new Date());}
@@ -447,13 +448,30 @@ export default function CountPage({ user, campaignId, locationId, selectedGroup,
           <p>{campaign.name} · {location.warehouse} · Zona {location.zone}{location.assigned_group ? ` · ${location.assigned_group}` : ''}</p>
         </div>
         <div className="button-row">
-          <button className="secondary-button" disabled={closed||quickBusy} onClick={() => {if(allowQuickNavigation()) setShowFoundForm(true);}}><Plus size={16} /> Agregar código nuevo</button>
+          <button className="secondary-button" disabled={closed||quickBusy||teamBlocked} onClick={() => {if(allowQuickNavigation()) setShowFoundForm(true);}}><Plus size={16} /> Agregar código nuevo</button>
           <button className="secondary-button" onClick={backup}><Download size={16} /> Respaldo local</button>
           <button className="primary-button" disabled={closed||quickBusy||quickDirty} onClick={finishLocation}><CheckCircle2 size={16} /> Finalizar ubicación</button>
         </div>
       </div>
 
-      {team.enabled&&<div className="info-box"><strong>Equipo de conteo · {location.assigned_group}</strong><p>Selecciona la fecha y el turno de trabajo una vez por grupo. Los integrantes se conservan en cada conteo; si cambia el equipo, actualízalo antes de continuar.</p><div className="button-row"><label>Fecha del turno<input type="date" max={bogotaDate()} value={team.date} disabled={team.busy||quickBusy||quickDirty} onChange={e=>team.choose(e.target.value,team.shift)}/></label><label>Turno<select value={team.shift} disabled={team.busy||quickBusy||quickDirty} onChange={e=>team.choose(team.date,e.target.value)}><option value="">Seleccionar turno</option><option value="dia">Día</option><option value="noche">Noche</option></select></label><button type="button" className="secondary-button" disabled={team.busy||!team.shift||quickBusy||quickDirty} onClick={team.refresh}>Actualizar equipo</button></div>{team.snapshot&&<p>{team.snapshot.members.join(' · ')}</p>}<small>{team.message||'Sin equipo verificado: puedes contar, pero no se atribuirán integrantes.'}</small></div>}
+      {team.enabled&&<div className="info-box count-team-panel" role="status">
+        <strong>Equipo de conteo · {location.assigned_group}</strong>
+        {team.busy?<p className="count-team-note">Verificando equipo del turno…</p>:<>
+          {team.ready&&<><p className="count-team-note">{team.date} · Turno {team.shift==='dia'?'día':'noche'}</p>{team.snapshot?<p className="count-team-members">{team.snapshot.members.join(' · ')}</p>:<p className="count-team-note">Sin integrantes registrados por decisión expresa.</p>}
+            <button type="button" className="secondary-button count-team-toggle" disabled={quickBusy||quickDirty} onClick={team.edit}>{team.editing?'Ocultar ajustes':'Cambiar turno / actualizar equipo'}</button></>}
+          {(!team.ready||team.editing)&&<>
+            {!team.ready&&<p className="count-team-note">Confirma el turno una vez por grupo. Los conteos conservarán sus integrantes.</p>}
+            <div className="count-team-fields">
+              <label>Fecha del turno<input type="date" max={bogotaDate()} value={team.date} disabled={quickBusy||quickDirty} onChange={e=>team.choose(e.target.value,team.shift)}/></label>
+              <label>Turno<select value={team.shift} disabled={quickBusy||quickDirty} onChange={e=>team.choose(team.date,e.target.value)}><option value="">Seleccionar turno</option><option value="dia">Día</option><option value="noche">Noche</option></select></label>
+              <button type="button" className="secondary-button" disabled={!team.shift||quickBusy||quickDirty} onClick={team.refresh}>Actualizar equipo</button>
+            </div>
+            {!team.ready&&team.shift&&!team.snapshot&&<button type="button" className="secondary-button count-team-toggle" disabled={quickBusy||quickDirty} onClick={team.skip}>Continuar sin integrantes</button>}
+          </>}
+          {team.message&&<small>{team.message}</small>}
+        </>}
+        {teamBlocked&&<p className="count-team-note"><strong>Confirma el equipo antes de registrar cantidades.</strong></p>}
+      </div>}
       {closed && <div className="info-box" role="status">Ubicación finalizada: consulta en solo lectura. Si necesitas realizar una corrección, solicita al administrador la reapertura de esta ubicación.</div>}
       {blind&&<p className="info-box">Conteo ciego: registra lo observado físicamente. Las diferencias se revisan en conciliación.</p>}
       <div className="stats-grid six-cols">
@@ -500,13 +518,13 @@ export default function CountPage({ user, campaignId, locationId, selectedGroup,
           {scanResult.matches.some(item => item.count?.physical_qty != null) && <p>Este código ya tiene cantidad registrada en al menos una línea. Verifica antes de modificarla.</p>}
           {!scanResult.matches.length && <p>El código no aparece en la base local de esta ubicación. Confirma que la base esté descargada antes de registrarlo como encontrado.</p>}
           <div className="button-row">
-            {!closed && !scanResult.matches.length && (snapshotRows.length > 0 || String(locationId).startsWith('loc_found_')) && <button type="button" className="secondary-button" onClick={prepareFoundFromQr}>Preparar material encontrado</button>}
+            {!closed && !teamBlocked && !scanResult.matches.length && (snapshotRows.length > 0 || String(locationId).startsWith('loc_found_')) && <button type="button" className="secondary-button" onClick={prepareFoundFromQr}>Preparar material encontrado</button>}
             <button type="button" className="secondary-button" disabled={quickBusy} onClick={() => { if(allowQuickNavigation()){setScannedLabel(null); setQuery('');} }}>Limpiar escaneo</button>
           </div>
         </div>
       )}
 
-      {!closed && showFoundForm && (
+      {!closed && !teamBlocked && showFoundForm && (
         <form className="found-form" onSubmit={addFoundItem}>
           <div className="section-title compact">
             <div>
@@ -582,7 +600,7 @@ export default function CountPage({ user, campaignId, locationId, selectedGroup,
               {filtered.map(row=><option key={row.id} value={row.id}>{row.material_code} · {row.unit} · {row.material_name}</option>)}
             </select>
           </label>
-          <QuickCountCard key={quickItem.id+':'+quickReset} item={quickItem} index={quickIndex} total={filtered.length} conditions={MATERIAL_CONDITIONS} closed={closed} blind={blind}
+          <QuickCountCard key={quickItem.id+':'+quickReset} item={quickItem} index={quickIndex} total={filtered.length} conditions={MATERIAL_CONDITIONS} closed={closed||teamBlocked} blind={blind}
             onSave={saveQuick} onAdvance={advanceQuick} onPrevious={()=>selectQuick(filtered[quickIndex-1]?.id)} onNext={()=>selectQuick(filtered[quickIndex+1]?.id)} onDirty={markQuickDirty} onBusy={markQuickBusy}/>
           {import.meta.env.VITE_ENABLE_PHOTO_EVIDENCE==='true'&&<PhotoEvidencePanel key={quickItem.id} user={user} item={quickItem} closed={closed} disabled={quickBusy}/>}
         </> : <div className="empty-state inline-empty">No hay materiales que coincidan con el filtro actual. Revisa los demás filtros o escanea un código.</div>
@@ -629,7 +647,7 @@ export default function CountPage({ user, campaignId, locationId, selectedGroup,
                     <td>{blind?'Oculto':formatNumber(item.system_qty)}</td>
                     <td>
                       <input
-                        className="qty-input" disabled={closed}
+                        className="qty-input" disabled={closed||teamBlocked}
                         type="number"
                         step="0.001"
                         value={physical ?? ''}
@@ -640,7 +658,7 @@ export default function CountPage({ user, campaignId, locationId, selectedGroup,
                     </td>
                     <td>
                       <select
-                        className="compact-select" disabled={closed}
+                        className="compact-select" disabled={closed||teamBlocked}
                         value={item.count?.material_condition || 'buen_estado'}
                         onClick={(event) => event.stopPropagation()}
                         onFocus={() => setSelectedRowId(item.id)}
@@ -651,7 +669,7 @@ export default function CountPage({ user, campaignId, locationId, selectedGroup,
                     </td>
                     <td>
                       <input
-                        className="small-number-input" disabled={closed}
+                        className="small-number-input" disabled={closed||teamBlocked}
                         type="number"
                         step="0.001"
                         value={item.count?.condition_qty ?? ''}
@@ -662,7 +680,7 @@ export default function CountPage({ user, campaignId, locationId, selectedGroup,
                     </td>
                     <td>
                       <input
-                        className="comment-input" disabled={closed}
+                        className="comment-input" disabled={closed||teamBlocked}
                         value={item.count?.comment || ''}
                         onClick={(event) => event.stopPropagation()}
                         onFocus={() => setSelectedRowId(item.id)}
@@ -674,7 +692,7 @@ export default function CountPage({ user, campaignId, locationId, selectedGroup,
                     <td>{blind?<span>{statusLabel(visibleCountStatus(item))==='contado'?'Contado':statusLabel(visibleCountStatus(item))}</span>:<span className={`status-pill ${status}`}>{statusLabel(status)}</span>}</td>
                     <td>
                       {item.is_found ? (
-                        <button className="danger-mini-button" type="button" disabled={closed} onClick={(event) => { event.stopPropagation(); removeFoundItem(item); }}>
+                        <button className="danger-mini-button" type="button" disabled={closed||teamBlocked} onClick={(event) => { event.stopPropagation(); removeFoundItem(item); }}>
                           <Trash2 size={14} /> Borrar
                         </button>
                       ) : '—'}
@@ -696,11 +714,11 @@ export default function CountPage({ user, campaignId, locationId, selectedGroup,
                           {import.meta.env.VITE_ENABLE_PHOTO_EVIDENCE==='true'&&<PhotoEvidencePanel user={user} item={item} closed={closed}/>}
                           {item.is_found && (
                             <div className="found-edit-grid" onClick={(event) => event.stopPropagation()}>
-                              <label>Código<input disabled={closed} value={item.found_record?.material_code || ''} onChange={(e) => updateFoundItem(item, { material_code: e.target.value.trim() })} /></label>
-                              <label>Descripción<input disabled={closed} value={item.found_record?.material_name || ''} onChange={(e) => updateFoundItem(item, { material_name: e.target.value })} /></label>
-                              <label>Descripción en chino<input disabled={closed} value={item.found_record?.material_name_cn || ''} onChange={(e) => updateFoundItem(item, { material_name_cn: e.target.value })} /></label>
-                              <label>UM<input disabled={closed} value={item.found_record?.unit || ''} onChange={(e) => updateFoundItem(item, { unit: e.target.value })} /></label>
-                              <label>Lote<input disabled={closed} value={item.found_record?.batch || 'S/L'} onChange={(e) => updateFoundItem(item, { batch: e.target.value || 'S/L' })} /></label>
+                              <label>Código<input disabled={closed||teamBlocked} value={item.found_record?.material_code || ''} onChange={(e) => updateFoundItem(item, { material_code: e.target.value.trim() })} /></label>
+                              <label>Descripción<input disabled={closed||teamBlocked} value={item.found_record?.material_name || ''} onChange={(e) => updateFoundItem(item, { material_name: e.target.value })} /></label>
+                              <label>Descripción en chino<input disabled={closed||teamBlocked} value={item.found_record?.material_name_cn || ''} onChange={(e) => updateFoundItem(item, { material_name_cn: e.target.value })} /></label>
+                              <label>UM<input disabled={closed||teamBlocked} value={item.found_record?.unit || ''} onChange={(e) => updateFoundItem(item, { unit: e.target.value })} /></label>
+                              <label>Lote<input disabled={closed||teamBlocked} value={item.found_record?.batch || 'S/L'} onChange={(e) => updateFoundItem(item, { batch: e.target.value || 'S/L' })} /></label>
                             </div>
                           )}
                         </div>

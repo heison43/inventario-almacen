@@ -18,3 +18,21 @@ export function countTeamLabel(row){
  return team.group_code+' — '+team.members.join('; ');
 }
 export function countTeamDescription(row){const t=parseCountTeam(row?.count_team);return t?countTeamLabel(row)+' · '+t.work_date+' · turno '+(t.shift==='dia'?'día':'noche'):(row?.assigned_group||'Sin grupo');}
+
+ // The persisted choice is scoped by project, account and group, not location.
+ export function restoreTeamChoice(saved,group,now=new Date()){
+  if(!saved||!validTeamShift(saved.date,saved.shift,now))return null;
+  const snapshot=validTeamSnapshot(saved.snapshot)&&saved.snapshot.group_code===group&&saved.snapshot.work_date===saved.date&&saved.snapshot.shift===saved.shift?saved.snapshot:null;
+  return {date:saved.date,shift:saved.shift,snapshot,withoutTeam:!snapshot&&saved.withoutTeam===true};
+ }
+ export function teamChoiceReady(choice,group,now=new Date()){
+  const valid=restoreTeamChoice(choice,group,now);
+  return !!valid&&(!!valid.snapshot||valid.withoutTeam);
+ }
+ export function captureTeamForWrite({enabled,choice,group,busy=false},now=new Date()){
+  if(!enabled)return null;
+  if(busy||!teamChoiceReady(choice,group,now))throw Error('Confirma el equipo de conteo o elige continuar sin integrantes antes de registrar cantidades.');
+  const value=captureTeamValue(choice.snapshot,group,now);
+  if(!value&&!choice.withoutTeam)throw Error('El equipo ya no corresponde al turno vigente. Actualízalo.');
+  return value;
+ }

@@ -1167,3 +1167,13 @@ tr.selected-row td:first-child { box-shadow: inset 4px 0 0 #0284c7; }
  .sidebar .nav-group-items .nav-item{padding:9px 8px}
 }
 @media(prefers-reduced-motion:reduce){.sidebar .nav-group-chevron{transition:none}}
+
+/* Count-team controls must never shrink into the adjacent label or native date field. */
+.count-team-panel{min-width:0;overflow-wrap:anywhere}
+.count-team-panel .count-team-note,.count-team-panel .count-team-members{margin:6px 0}
+.count-team-panel small{display:block;margin-top:8px}
+.count-team-fields{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr) minmax(0,auto);gap:12px;align-items:end;margin-top:12px}
+.count-team-fields label{display:flex;flex-direction:column;gap:6px;min-width:0}
+.count-team-fields input,.count-team-fields select,.count-team-fields button{width:100%;min-width:0;max-width:100%;box-sizing:border-box;min-height:44px}
+.count-team-toggle{margin:8px 0 0;max-width:100%;white-space:normal}
+@media(max-width:620px){.count-team-fields{grid-template-columns:minmax(0,1fr);gap:10px}.count-team-toggle{width:100%}.count-team-panel{padding:12px}.count-team-fields input[type=date]{display:block;width:100%;min-width:0;max-width:100%}}
