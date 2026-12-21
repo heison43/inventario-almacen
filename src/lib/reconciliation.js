@@ -364,7 +364,9 @@ export function buildReconciliationWorkbook(rows, evidenceIndex = null) {
   });
 
   const worksheet = XLSX.utils.json_to_sheet(exportRows);
-  if(rows.some(r=>parseCountTeam(r.count_team))){worksheet['!cols']=Array.from({length:21},(_,i)=>i===13?{wch:65}:{});}
+  // Do not emit empty column definitions: XLSX can serialize them with zero width.
+  // Keep the original default widths for every column except GrupoConteo.
+  if(rows.some(r=>parseCountTeam(r.count_team))){worksheet['!cols']=[];worksheet['!cols'][13]={wch:65};}
   const workbook = XLSX.utils.book_new();
   XLSX.utils.book_append_sheet(workbook, worksheet, 'Conciliacion');
   return workbook;

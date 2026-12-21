@@ -57,3 +57,30 @@ test('GrupoConteo incluye equipo histórico de cada conteo sin nuevas columnas n
  assert.deepEqual(rows.map(r=>r.GrupoConteo),['grupo1 — Ana; Luis','grupo1 — Marta','grupo11']);
  assert.equal(Object.keys(rows[0]).length,21);
 });
+
+test('Excel con integrantes conserva visibles las 21 columnas y todos los valores originales',()=>{
+ const snapshot={snapshot_id:'fixture',group_code:'grupo1',work_date:'2027-01-10',shift:'dia',members:['Ana','Luis'],observed_at:'2027-01-10T15:00:00Z',bound_at:'2027-01-10T15:00:00Z'};
+ const row={campaign_id:'c',campaign_name:'Zona',location_id:'l',material_code:'001',material_name:'Material',material_name_cn:'材料',unit:'EA',system_qty:5,location:'L01',department:'Planta',warehouse:'H001',physical_qty:4,difference:-1,status:'faltante',counted_by:'contador',assigned_group:'grupo1',counted_at:snapshot.bound_at,material_condition:'buen_estado',condition_qty:0,comment:'Observación',reference_unit_price:7};
+ const roundtrip=rows=>XLSX.read(XLSX.write(buildReconciliationWorkbook(rows),{type:'array',bookType:'xlsx'}),{type:'array',cellStyles:true}).Sheets.Conciliacion;
+ const original=roundtrip([row]),updated=roundtrip([{...row,count_team:JSON.stringify(snapshot)}]);
+ const oldValues=XLSX.utils.sheet_to_json(original,{header:1,defval:''});
+ const newValues=XLSX.utils.sheet_to_json(updated,{header:1,defval:''});
+ assert.equal(updated['!ref'],'A1:U2');
+ assert.equal(newValues[0].length,21);
+ assert.deepEqual(newValues[0],oldValues[0]);
+ assert.equal(newValues[1][13],'grupo1 — Ana; Luis');
+ assert.deepEqual(newValues[1].map((v,i)=>i===13?oldValues[1][i]:v),oldValues[1]);
+ const columns=updated['!cols']||[];
+ for(let i=0;i<21;i++){
+  const col=columns[i];
+  if(col){assert.notEqual(col.hidden,true,'Columna oculta '+i);for(const prop of ['width','wch','wpx'])if(col[prop]!=null)assert.ok(col[prop]>0,'Ancho inválido '+i+' '+prop);}
+ }
+ assert.ok(columns[13]?.width>0||columns[13]?.wch>0,'GrupoConteo debe tener ancho legible');
+ // The period report inserts one column before the original sheet.
+ const shifted=XLSX.utils.aoa_to_sheet(newValues.map((r,i)=>[i?'2027':'Periodo',...r]));
+ shifted['!cols']=[{wch:18},...(buildReconciliationWorkbook([{...row,count_team:JSON.stringify(snapshot)}]).Sheets.Conciliacion['!cols']||[])];
+ const wb=XLSX.utils.book_new();XLSX.utils.book_append_sheet(wb,shifted,'Conciliacion');
+ const period=XLSX.read(XLSX.write(wb,{type:'array',bookType:'xlsx'}),{type:'array',cellStyles:true}).Sheets.Conciliacion;
+ assert.equal(period['!ref'],'A1:V2');
+ for(const col of period['!cols']||[])if(col){assert.notEqual(col.hidden,true);if(col.width!=null)assert.ok(col.width>0);}
+});
