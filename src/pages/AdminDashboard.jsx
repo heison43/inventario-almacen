@@ -383,7 +383,7 @@ export default function AdminDashboard({ user, onOpenReconciliation,onOpenLookup
         <label>
           Fecha y hora del archivo de inventario (opcional, hora Colombia)
           <input type="datetime-local" value={cutDate} onChange={e=>setCutDate(e.target.value)}/>
-          <small>Si se deja en blanco, se registra la fecha de creación de la campaña. La preparación de la zona se realiza exclusivamente en WMS.</small>
+          <small>Si se deja en blanco, se registra la fecha de creación de la campaña.</small>
         </label>
 
         {import.meta.env.VITE_ENABLE_BLIND_COUNT === 'true' && <label className="inline-check">
