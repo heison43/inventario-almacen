@@ -36,6 +36,14 @@ do $test$ declare s jsonb; begin
  if s->'members' is distinct from '["Luis fixture"]'::jsonb then raise exception 'Roster not updated';end if;
  if (select count_team::jsonb->'members' from public.group_counts where id='team-c::team-l::H::Z::L1::TEST::EA') is distinct from '["Ana fixture"]'::jsonb then raise exception 'Old count roster changed';end if;
  if (select count_team::jsonb->'members' from public.found_items where id='team-f') is distinct from '["Ana fixture"]'::jsonb then raise exception 'Found roster changed';end if;
+ -- A conflict replacement retains the proposed team, not the current server roster.
+ declare g public.group_counts%rowtype; n public.group_counts%rowtype; proposed text; observed timestamptz:=clock_timestamp();
+ begin
+  select * into g from public.group_counts where id='team-c::team-l::H::Z::L1::TEST::EA';
+  proposed:=(s||jsonb_build_object('observed_at',observed,'bound_at',observed))::text;
+  n:=public.inventory_resolve_count(g.id,g.updated_at,'replace_remote','grupo1',jsonb_build_object('physical_qty',1,'condition_qty',0,'material_condition','buen_estado','comment','Fixture conflict','device_id',null,'count_team',proposed));
+  if n.count_team::jsonb->'members' is distinct from '["Luis fixture"]'::jsonb or (n.count_team::jsonb->>'observed_at')::timestamptz is distinct from observed then raise exception 'Conflict lost team provenance';end if;
+ end;
  update public.group_counts set counted_at=clock_timestamp()+interval '1 second' where id='team-c::team-l::H::Z::L1::TEST::EA';
  if (select count_team from public.group_counts where id='team-c::team-l::H::Z::L1::TEST::EA') is not null then raise exception 'Legacy writer inherited roster';end if;
 end $test$;

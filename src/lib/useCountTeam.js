@@ -10,7 +10,8 @@ function db(){if(!database)database=openDB('inventario-equipos-cache-v1',1,{upgr
 export function useCountTeam(user,location,closed){
  const group=location?.assigned_group||'',id=location?.id||'';
  const enabled=countTeamEnabled&&!!user?.id&&/^grupo([1-9]|1[0-9]|20)$/.test(group)&&!closed;
- const key=enabled?JSON.stringify([env.VITE_SUPABASE_URL,user.id,group]):'';
+ const cacheKey=enabled?JSON.stringify([env.VITE_SUPABASE_URL,user.id,group]):'';
+ const key=enabled?JSON.stringify([cacheKey,id]):'';
  const [state,setState]=useState({key:'',date:bogotaDate(),shift:'',snapshot:null,message:'',busy:false});
  const generation=useRef(0);
  const current=state.key===key?state:{key,date:bogotaDate(),shift:'',snapshot:null,message:'',busy:false};
@@ -28,7 +29,7 @@ export function useCountTeam(user,location,closed){
    if(data!==null&&(!validTeamSnapshot(data)||data.group_code!==group||data.work_date!==date||data.shift!==shift))throw Error('La asignación cambió. Actualiza la ubicación.');
    if(token!==generation.current)return;
    setState({key,date,shift,snapshot:data||null,busy:false,message:data?'Equipo registrado para los próximos conteos.':'No hay integrantes registrados para este grupo y turno. El conteo sigue disponible.'});
-   try{await (await db()).put('teams',{date,shift,snapshot:data||null},key);}catch{}
+   try{await (await db()).put('teams',{date,shift,snapshot:data||null},cacheKey);}catch{}
   }catch(error){
    if(token!==generation.current)return;
    // Only reuse a previously verified roster if actually offline, never after a server authorization error.
@@ -41,7 +42,7 @@ export function useCountTeam(user,location,closed){
   setState({key,date:bogotaDate(),shift:'',snapshot:null,busy:false,message:''});
   if(!key)return;
   (async()=>{
-   let saved;try{saved=await (await db()).get('teams',key);}catch{}
+   let saved;try{saved=await (await db()).get('teams',cacheKey);}catch{}
    if(token!==generation.current||!saved||!validTeamShift(saved.date,saved.shift))return;
    await fetchTeam(saved.date,saved.shift,saved.snapshot);
   })();

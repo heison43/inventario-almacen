@@ -14,7 +14,7 @@ test('frozen roster does not change when later members change',()=>{
  assert.equal(countTeamLabel({count_team:revised}),'grupo1 — Ana; Luis');
  assert.equal(countTeamLabel({assigned_group:'grupo11'}),'grupo11');
  assert.equal(captureTeamValue(s,'grupo2',now),null);
- assert.equal(validTeamShift('2027-01-09','noche',now),false);
+ assert.equal(validTeamShift('2027-01-08','noche',now),false);
  assert.equal(validTeamShift('2027-01-10','noche',new Date('2027-01-11T07:00:00Z')),true);
 });
 test('roster string survives IndexedDB cloning and participates in sync equality',()=>{

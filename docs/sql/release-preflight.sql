@@ -6,8 +6,8 @@ begin transaction isolation level repeatable read read only;
 select 'campaigns' as table_name,count(*) as records,md5(coalesce(string_agg(md5((to_jsonb(t)-array['inventory_period','blind_count'])::text),'' order by id collate "C"),'')) as fingerprint from public.campaigns t
 union all select 'campaign_locations',count(*),md5(coalesce(string_agg(md5(to_jsonb(t)::text),'' order by id collate "C"),'')) from public.campaign_locations t
 union all select 'inventory_snapshot',count(*),md5(coalesce(string_agg(md5(to_jsonb(t)::text),'' order by id collate "C"),'')) from public.inventory_snapshot t
-union all select 'group_counts',count(*),md5(coalesce(string_agg(md5((to_jsonb(t)-array['last_writer_device'])::text),'' order by id collate "C"),'')) from public.group_counts t
-union all select 'found_items',count(*),md5(coalesce(string_agg(md5((to_jsonb(t)-array['reference_unit_price'])::text),'' order by id collate "C"),'')) from public.found_items t
+union all select 'group_counts',count(*),md5(coalesce(string_agg(md5((to_jsonb(t)-array['last_writer_device','count_team'])::text),'' order by id collate "C"),'')) from public.group_counts t
+union all select 'found_items',count(*),md5(coalesce(string_agg(md5((to_jsonb(t)-array['reference_unit_price','count_team'])::text),'' order by id collate "C"),'')) from public.found_items t
 union all select 'review_batches',count(*),md5(coalesce(string_agg(md5((to_jsonb(t)-array['inventory_period'])::text),'' order by id collate "C"),'')) from public.review_batches t
 union all select 'review_items',count(*),md5(coalesce(string_agg(md5(to_jsonb(t)::text),'' order by id collate "C"),'')) from public.review_items t
 union all select 'review_recounts',count(*),md5(coalesce(string_agg(md5(to_jsonb(t)::text),'' order by id collate "C"),'')) from public.review_recounts t

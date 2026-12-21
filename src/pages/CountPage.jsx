@@ -22,7 +22,7 @@ import { pullLocationFromSupabase } from '../lib/remoteSync.js';
 import {campaignInActivePeriod} from '../lib/inventoryPeriodRules.js';
 import { formatNumber, getStatusFromDifference, statusLabel } from '../lib/utils.js';
 import {useCountTeam,countTeamEnabled} from '../lib/useCountTeam.js';
-import {rebindCountTeam,bogotaDate} from '../lib/countTeamRules.js';
+import {rebindCountTeam,bogotaDate,countTeamLabel} from '../lib/countTeamRules.js';
 import { assertCountAssignment } from '../lib/groupScope.js';
 import { parsePhysicalQuantity, locationIsClosed } from '../lib/countIntegrity.js';
 
@@ -423,6 +423,7 @@ export default function CountPage({ user, campaignId, locationId, selectedGroup,
       Diferencia: item.count?.physical_qty === null || item.count?.physical_qty === undefined ? '' : Number(item.count.physical_qty) - Number(item.system_qty || 0),
       Estado: item.is_found ? 'encontrado' : (item.count?.status || 'pendiente'),
       UsuarioConteo: item.count?.counted_by || '',
+      GrupoConteo: countTeamLabel({count_team:item.is_found?item.found_record?.count_team:item.count?.count_team,assigned_group:location?.assigned_group}),
       EstadoFisico: conditionLabel(item.count?.material_condition || 'buen_estado'),
       CantidadEstadoFisico: item.count?.condition_qty ?? '',
       Comentario: item.count?.comment || ''
