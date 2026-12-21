@@ -73,3 +73,6 @@ V30–V37 están instaladas en pruebas; V37 elimina los avisos de funciones priv
 
 ## Consultas históricas ampliadas (posterior al primer despliegue)
 - Separación del selector operativo de conteo (solo activos) y el selector de informes administrativos (activos e históricos). Conciliación histórica por campaña o consolidado, exportaciones, control histórico y revisiones archivadas en solo lectura. Lecturas paginadas autenticadas a demanda, no se escriben en IndexedDB ni cambian la sincronización incremental. Historial y galería consultan los nombres de campañas en servidor. Consulta SAP/WMS sigue representando sus propias fuentes, no se mezcla con existencias históricas. No se modifica la estructura ni los datos de producción. Validar primero en pruebas, luego publicar la corrección aprobada.
+
+## Rendimiento histórico
+V40 optimiza RLS de lectura sin cambiar permisos de escritura, utiliza paginación por clave con reducción de tamaño si hay timeout y tres workers. Caché IndexedDB separada por proyecto/cuenta/período/campaña, solo se publican campañas completas; no interviene en los respaldos operativos ni se usa sin verificación online del administrador. Actualizar histórico invalida únicamente esa caché. No se cambian datos ni timeout global. El caché no incluye bytes de fotos. Validar carga completa en la copia restaurada y navegador antes de producción.

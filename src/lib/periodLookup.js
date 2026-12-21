@@ -1,4 +1,6 @@
 import * as XLSX from 'xlsx';
+import {historyScope,historicalTables,readHistoryPages,runHistoryTasks,indexHistoricalBundle,assertNotAborted} from './historicalReadRules.js';
+import {readHistoryCache,storeHistoryCache,clearHistoryCache} from './historicalCache.js';
 import {supabase,isSupabaseConfigured} from './supabaseClient.js';
 import {getCurrentProfile} from './authService.js';
 import {buildMaterialLookupFromRows,buildReconciliationWorkbook} from './reconciliation.js';
@@ -160,20 +162,53 @@ export async function listHistoricalCampaigns(user,periodId){
  await verifyArchived(user,periodId);
  return allRows('campaigns',q=>q.eq('inventory_period',periodId));
 }
-// Download only when a historical report is explicitly requested. Never touch IndexedDB.
-export async function readHistoricalBundle(user,periodId,requestedIds=null){
+// Historical cache is independent of the operational database. Always verify live authorization before reading it.
+export async function invalidateHistoricalCache(user,periodId){
+ await verifyArchived(user,periodId);
+ return clearHistoryCache(historyScope(import.meta.env.VITE_SUPABASE_URL,user,periodId));
+}
+export async function readHistoricalBundle(user,periodId,requestedIds=null,{signal,onProgress,force=false}={}){
  const campaigns=(await listHistoricalCampaigns(user,periodId)).filter(c=>requestedIds===null||requestedIds.includes(c.id));
  const ids=campaigns.map(c=>c.id);
  if(requestedIds!==null&&new Set(requestedIds).size!==ids.length)throw Error('Hay campañas que no pertenecen al inventario histórico.');
- const tables=['campaign_locations','inventory_snapshot','group_counts','found_items'];
- const output={};
- await Promise.all(tables.map(async table=>{
-  const rows=[];
-  for(let i=0;i<ids.length;i+=30)rows.push(...await allRows(table,q=>q.in('campaign_id',ids.slice(i,i+30))));
-  output[table]=scopeHistoricalRows(rows,ids);
- }));
- await verifyArchived(user,periodId);
- return {campaigns:campaigns.map(c=>({...c,sync_status:'synced'})),locations:output.campaign_locations,snapshots:output.inventory_snapshot,groupCounts:output.group_counts,foundItems:output.found_items};
+ const scope=historyScope(import.meta.env.VITE_SUPABASE_URL,user,periodId);
+ assertNotAborted(signal);
+ const cached=force?new Map():await readHistoryCache(scope,ids);
+ const missing=campaigns.filter(c=>!cached.has(c.id));
+ let completed=cached.size,cacheSaved=true;
+ onProgress?.({completed,total:ids.length,cached:cached.size});
+ const originalCached=cached.size;
+ // Each batch is complete before publication to cache; interrupted pages never become a valid campaign.
+ const tasks=[];
+ for(let i=0;i<missing.length;i+=10){
+  const chunk=missing.slice(i,i+10),chunkIds=chunk.map(c=>c.id);
+  tasks.push(async()=>{
+   const output={campaigns:chunk.map(c=>({...c,sync_status:'synced'}))};
+   // Limit concurrent HTTP queries globally to three batch workers.
+   for(const [key,table] of Object.entries(historicalTables)){
+    const rows=await readHistoryPages((cursor,size)=>{
+     let q=supabase.from(table).select('*').in('campaign_id',chunkIds).order('id',{ascending:true}).limit(size);
+     if(cursor!==null)q=q.gt('id',cursor);
+     if(signal)q=q.abortSignal(signal);
+     return q;
+    },{signal});
+    output[key]=scopeHistoricalRows(rows,chunkIds);
+   }
+   assertNotAborted(signal);
+   await verifyArchived(user,periodId);
+   assertNotAborted(signal);
+   const entries=[...indexHistoricalBundle(output).values()];
+   if(!await storeHistoryCache(scope,entries,signal))cacheSaved=false;
+   for(const row of entries)cached.set(row.campaign.id,row);
+   completed+=entries.length;
+   if(!signal?.aborted)onProgress?.({completed,total:ids.length,cached:originalCached});
+  });
+ }
+ await runHistoryTasks(tasks,3,signal);
+ await verifyArchived(user,periodId);assertNotAborted(signal);
+ const output={campaigns:campaigns.map(c=>({...c,sync_status:'synced'})),locations:[],snapshots:[],groupCounts:[],foundItems:[],cacheInfo:{cached:originalCached,downloaded:missing.length,persisted:cacheSaved}};
+ for(const id of ids){const row=cached.get(id);if(!row)throw Error('Descarga histórica incompleta.');for(const k of Object.keys(historicalTables))output[k].push(...row[k]);}
+ return output;
 }
 export async function listHistoricalReviewBatches(user,periodId){
  await verifyArchived(user,periodId);

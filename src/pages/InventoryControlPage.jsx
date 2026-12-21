@@ -1,5 +1,6 @@
 import { useEffect,useMemo,useState } from 'react';
 import { listCampaigns,listLocations,listSnapshotByCampaign,listGroupCountsByCampaign,listFoundItemsByCampaign,getPendingInventorySummary } from '../lib/db.js';
+import {indexHistoricalBundle} from '../lib/historicalReadRules.js';
 import {readHistoricalBundle} from '../lib/periodLookup.js';
 import { summarizeCampaign } from '../lib/campaignProgress.js';
 
@@ -10,10 +11,10 @@ export default function InventoryControlPage({onOpenReconciliation,periodId,user
  const [updated,setUpdated]=useState(null);
  const [warehouse,setWarehouse]=useState('todos');
  const [selected,setSelected]=useState('todos');
- async function refresh(){
+ async function refresh(force=false){
   setLoading(true);setMessage('');
   try{
-   if(historical){const b=await readHistoricalBundle(user,periodId);const rows=b.campaigns.map(c=>summarizeCampaign(c,b.locations.filter(r=>r.campaign_id===c.id),b.snapshots.filter(r=>r.campaign_id===c.id),b.groupCounts.filter(r=>r.campaign_id===c.id),b.foundItems.filter(r=>r.campaign_id===c.id),new Map()));setReports(rows);setUpdated(new Date());return;}
+   if(historical){const b=await readHistoricalBundle(user,periodId,null,{force:force===true});const rows=[...indexHistoricalBundle(b).values()].map(r=>summarizeCampaign(r.campaign,r.locations,r.snapshots,r.groupCounts,r.foundItems,new Map()));setReports(rows);setUpdated(new Date());return;}
    const [campaigns,pending]=await Promise.all([listCampaigns({periodId}),getPendingInventorySummary()]);
    const active=campaigns.filter(c=>c.status==='activa');
    const pendingByLocation=new Map(pending.locations.map(row=>[row.id,row.pending]));
@@ -37,7 +38,7 @@ export default function InventoryControlPage({onOpenReconciliation,periodId,user
  }
  const percent=(a,b)=>b?Math.round(a/b*100):0;
  return <section className="panel-card wide-card">
-  <div className="section-title"><div><h2>Centro de control de inventario</h2><p>{historical?'Indicadores históricos de las campañas registradas en el servidor. Solo lectura.':'Campañas activas de la copia local. Actualiza los datos mediante la sincronización general.'}</p></div><button type="button" className="secondary-button" onClick={refresh} disabled={loading}>{loading?'Calculando…':'Actualizar indicadores'}</button></div>
+  <div className="section-title"><div><h2>Centro de control de inventario</h2><p>{historical?'Indicadores históricos de las campañas registradas en el servidor. Solo lectura.':'Campañas activas de la copia local. Actualiza los datos mediante la sincronización general.'}</p></div><button type="button" className="secondary-button" onClick={()=>refresh(true)} disabled={loading}>{loading?'Calculando…':'Actualizar indicadores'}</button></div>
   {message&&<div className="info-box" role="alert">{message}</div>}
   <div className="form-grid three-cols">
    <label>Almacén<select value={warehouse} onChange={e=>{setWarehouse(e.target.value);setSelected('todos');}}><option value="todos">Todos</option>{warehouses.map(w=><option key={w}>{w}</option>)}</select></label>

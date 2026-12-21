@@ -2,7 +2,8 @@ import { Camera, ChevronLeft, ChevronRight, Download, RefreshCw, Search } from '
 import { useDeferredValue, useEffect, useMemo, useRef, useState } from 'react';
 import { listCampaigns, listLocations } from '../lib/db.js';
 import { buildReconciliation, buildReconciliationFromRows, exportReconciliationXlsx } from '../lib/reconciliation.js';
-import {listHistoricalCampaigns,readHistoricalBundle} from '../lib/periodLookup.js';
+import {listHistoricalCampaigns,readHistoricalBundle,invalidateHistoricalCache} from '../lib/periodLookup.js';
+import {indexHistoricalBundle} from '../lib/historicalReadRules.js';
 import { findLocationDifferences } from '../lib/locationDifferences.js';
 import { summarizeInventory } from '../lib/inventoryMetrics.js';
 import { exportInventoryAnalysisXlsx } from '../lib/analysisExport.js';
@@ -23,6 +24,7 @@ export default function ReconciliationPage({ selectedCampaignId,user,periodId,hi
   const [rows, setRows] = useState([]);
   const [loadedSelection,setLoadedSelection]=useState(null);
   const reconciliationRequest=useRef(0);
+  const [historyProgress,setHistoryProgress]=useState(null),[cacheInfo,setCacheInfo]=useState(null);
   const [summary, setSummary] = useState({});
   const [statusFilter, setStatusFilter] = useState('todos');
   const [locationFilter, setLocationFilter] = useState('todos');
@@ -52,8 +54,9 @@ export default function ReconciliationPage({ selectedCampaignId,user,periodId,hi
   }, [campaignMode, campaigns, selectedCampaignIds]);
 
   useEffect(() => {
-    loadReconciliation(activeCampaignIds, campaigns);
-    return ()=>{reconciliationRequest.current++;};
+    const controller=new AbortController();
+    const timer=setTimeout(()=>loadReconciliation(activeCampaignIds,campaigns,controller.signal),historical?250:0);
+    return ()=>{clearTimeout(timer);controller.abort();reconciliationRequest.current++;};
   }, [campaigns, activeCampaignIds.join('|')]);
 
   useEffect(() => {
@@ -73,10 +76,10 @@ export default function ReconciliationPage({ selectedCampaignId,user,periodId,hi
     }
   }
 
-  async function loadReconciliation(ids = activeCampaignIds, sourceCampaigns = campaigns) {
+  async function loadReconciliation(ids = activeCampaignIds, sourceCampaigns = campaigns,signal) {
     const request=++reconciliationRequest.current;
     const validIds = (ids || []).filter(Boolean);
-    setLoadedSelection(null);
+    setLoadedSelection(null);setMessage('');setHistoryProgress(null);setCacheInfo(null);
     setRows([]);setSummary(emptySummary());setLocations([]);
     if (!validIds.length) {
       setRows([]);
@@ -91,13 +94,14 @@ export default function ReconciliationPage({ selectedCampaignId,user,periodId,hi
       const campaignMap = new Map(sourceCampaigns.map((campaign) => [campaign.id, campaign]));
       const results = [];
 
-      const historicalBundle=historical?await readHistoricalBundle(user,periodId,validIds):null;
+      const historicalBundle=historical?await readHistoricalBundle(user,periodId,validIds,{signal,onProgress:p=>{if(request===reconciliationRequest.current)setHistoryProgress(p);}}):null;
+      const indexed=historicalBundle?indexHistoricalBundle(historicalBundle):null;
       if(request!==reconciliationRequest.current)return;
       // Se procesa campaña por campaña para evitar picos de memoria en celulares.
       for (const id of validIds) {
         if(request!==reconciliationRequest.current)return;
-        const campaignLocations=historical?historicalBundle.locations.filter(r=>r.campaign_id===id):await listLocations(id);
-        const result=historical?buildReconciliationFromRows({snapshots:historicalBundle.snapshots.filter(r=>r.campaign_id===id),groupCounts:historicalBundle.groupCounts.filter(r=>r.campaign_id===id),foundItems:historicalBundle.foundItems.filter(r=>r.campaign_id===id),locations:campaignLocations}):await buildReconciliation(id);
+        const campaignLocations=historical?indexed.get(id).locations:await listLocations(id);
+        const result=historical?buildReconciliationFromRows(indexed.get(id)):await buildReconciliation(id);
         const campaign = campaignMap.get(id);
         results.push({
           id,
@@ -125,6 +129,7 @@ export default function ReconciliationPage({ selectedCampaignId,user,periodId,hi
       );
 
       if(request!==reconciliationRequest.current)return;
+      setCacheInfo(historicalBundle?.cacheInfo||null);
       setRows(allRows);
       setLoadedSelection(validIds.join('|'));
       setSummary(nextSummary);
@@ -139,7 +144,7 @@ export default function ReconciliationPage({ selectedCampaignId,user,periodId,hi
   }
 
   async function refreshFromSupabase() {
-    if(historical){setRefreshing(true);setMessage('');try{await loadCampaigns();}finally{setRefreshing(false);}return;}
+    if(historical){setRefreshing(true);setMessage('');try{await invalidateHistoricalCache(user,periodId);await loadCampaigns();}catch(error){setMessage('No se pudo actualizar el histórico: '+error.message);}finally{setRefreshing(false);}return;}
     if (!isSupabaseConfigured) {
       setMessage('Supabase no está configurado. Se conserva la información local disponible.');
       return;
@@ -268,9 +273,10 @@ export default function ReconciliationPage({ selectedCampaignId,user,periodId,hi
         </div>
       </div>
 
-      {historical&&<p className="info-box">Datos históricos confirmados del servidor. Selecciona una o varias campañas, o cambia a Todas las campañas para consultar y exportar el consolidado del período.</p>}
+      {historical&&<p className="info-box">Histórico de solo lectura. Las campañas descargadas se conservan en una caché independiente por cuenta; Actualizar histórico vuelve a descargarlas. Se verifica el acceso al servidor antes de consultar.</p>}
       {message && <div className="info-box">{message}</div>}
-      {loading && <div className="info-box">Preparando conciliación del inventario seleccionado...</div>}
+      {loading && <div className="info-box">{historical&&historyProgress?<>Preparando histórico: {historyProgress.completed} de {historyProgress.total} campañas verificadas ({historyProgress.cached} en caché). <progress value={historyProgress.completed} max={Math.max(1,historyProgress.total)} style={{width:'100%'}}/></>:'Preparando conciliación del inventario seleccionado...'}</div>}
+      {!loading&&cacheInfo&&<p className="info-box">Campañas desde caché: {cacheInfo.cached} · Descargadas: {cacheInfo.downloaded}. {!cacheInfo.persisted?'No se pudo conservar la copia local; la consulta actual sigue disponible.':''}</p>}
 
       <div className="form-grid three-cols">
         <label>
