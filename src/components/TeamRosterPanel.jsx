@@ -16,7 +16,7 @@ export default function TeamRosterPanel(){
   const request=++version.current;setBusy(true);setReady(false);
   try{
    if(!isSupabaseConfigured||!navigator.onLine)throw Error('Conecta el equipo a internet para gestionar personal.');
-   const [p,t]=await Promise.all([supabase.from('inventory_personnel').select('id,full_name,staff_ref,active').order('full_name').limit(1000),supabase.rpc('inventory_list_current_count_teams')]);
+   const [p,t]=await Promise.all([supabase.from('inventory_personnel').select('id,full_name,staff_ref,active').is('deleted_at',null).order('full_name').limit(1000),supabase.rpc('inventory_list_current_count_teams')]);
    if(p.error||t.error)throw Error((p.error||t.error).message);
    if(p.data.length===1000||!Array.isArray(t.data))throw Error('Consulta incompleta.');
    if(request!==version.current)return;
@@ -82,10 +82,20 @@ export default function TeamRosterPanel(){
    if(refreshed)setMessage('Integrante retirado del grupo. Sigue activo y puede asignarse nuevamente. Los contadores deben sincronizar para recibir el cambio.');
   }catch(error){setMessage(error.message);setBusy(false);}
  }
+ async function removePerson(person){
+  if(busy||!ready||byPerson.has(person.id))return;
+  if(!window.confirm('¿Eliminar a '+person.full_name+' del listado de personal operativo? No podrá reactivarse desde el listado. Los conteos y las asignaciones históricas conservan su identidad. No se elimina ninguna cuenta de acceso.'+(selected.length?' Se descartará la selección pendiente.':'')))return;
+  setBusy(true);setMessage('');
+  try{
+   const {error}=await supabase.rpc('inventory_delete_person',{p_person:person.id});
+   if(error)throw Error(error.message);
+   if(await refresh())setMessage('Integrante eliminado del listado operativo. Los registros históricos se conservan.');
+  }catch(error){setMessage(error.message);setBusy(false);}
+ }
  async function loadHistory(){
   setHistory(null);setBusy(true);
   try{
-   const {data,error}=await supabase.from('inventory_team_assignments').select('person_id,group_code').eq('work_date',historyDate).eq('shift',historyShift).limit(1000);
+   const {data,error}=await supabase.from('inventory_team_assignments').select('person_id,group_code,inventory_personnel(full_name)').eq('work_date',historyDate).eq('shift',historyShift).limit(1000);
    if(error||data.length===1000)throw Error(error?.message||'Consulta incompleta.');
    setHistory(data);
   }catch(error){setMessage(error.message);}
@@ -113,18 +123,18 @@ export default function TeamRosterPanel(){
     <button type="button" className="primary-button" disabled={busy||!additions.length} onClick={save}>Asignar integrantes ({additions.length})</button>
    </div>
    {current&&<div className="button-row"><button type="button" className="secondary-button" disabled={busy} onClick={changeShift}>Cambiar turno de todo el grupo</button><small>El turno vigente se conserva al asignar integrantes.</small></div>}
-   <p>Marca únicamente las personas que quieres agregar o trasladar. Los integrantes actuales del grupo de destino se conservan. Para retirar a alguien, usa Retirar del grupo. Para cambiar el turno de una sola persona, asígnala a un grupo del turno correspondiente.</p>
+   <p>Marca únicamente las personas que quieres agregar o trasladar. Los integrantes actuales del grupo de destino se conservan. Para retirar a alguien, usa Retirar del grupo. Solo los integrantes sin grupo pueden eliminarse del listado; el historial se conserva. Para cambiar el turno de una sola persona, asígnala a un grupo del turno correspondiente.</p>
    <div className="table-wrap"><table><thead><tr><th>Seleccionar</th><th>Integrante</th><th>Grupo vigente</th><th>Turno</th><th>Estado</th><th>Acciones</th></tr></thead><tbody>
     {people.map(p=><tr key={p.id}>
      <td><input type="checkbox" aria-label={'Seleccionar '+p.full_name} disabled={busy||!p.active} checked={selected.includes(p.id)} onChange={e=>setSelected(ids=>e.target.checked?[...ids,p.id]:ids.filter(id=>id!==p.id))}/></td>
      <td>{p.full_name}{p.staff_ref?' · '+p.staff_ref:''}</td><td>{byPerson.get(p.id)?.group_code||'Sin grupo'}</td><td>{byPerson.has(p.id)?(byPerson.get(p.id).shift==='dia'?'Día':'Noche'):'—'}</td>
      <td><button type="button" className="secondary-button" disabled={busy} onClick={()=>setActive(p)}>{p.active?'Activo — desactivar':'Inactivo — activar'}</button></td>
-     <td>{byPerson.has(p.id)?<button type="button" className="secondary-button" disabled={busy} onClick={()=>removeFromTeam(p)}>Retirar del grupo</button>:<span>Sin grupo</span>}</td>
+     <td><div className="button-row">{byPerson.has(p.id)?<button type="button" className="secondary-button" disabled={busy} onClick={()=>removeFromTeam(p)}>Retirar del grupo</button>:<button type="button" className="secondary-button" disabled={busy} onClick={()=>removePerson(p)}>Eliminar integrante</button>}</div></td>
     </tr>)}
    </tbody></table></div>
    <details className="assignment-panel"><summary>Asignaciones anteriores por fecha y turno (solo lectura)</summary>
     <div className="form-grid three-cols"><label>Fecha<input type="date" value={historyDate} disabled={busy} onChange={e=>{setHistoryDate(e.target.value);setHistory(null);}}/></label><label>Turno<select value={historyShift} disabled={busy} onChange={e=>{setHistoryShift(e.target.value);setHistory(null);}}><option value="dia">Día</option><option value="noche">Noche</option></select></label><button type="button" className="secondary-button" disabled={busy||!historyDate} onClick={loadHistory}>Consultar historial anterior</button></div>
-    {history&&<div className="table-wrap"><table><thead><tr><th>Integrante</th><th>Grupo</th></tr></thead><tbody>{history.map(a=><tr key={a.person_id}><td>{people.find(p=>p.id===a.person_id)?.full_name||a.person_id}</td><td>{a.group_code||'Sin grupo'}</td></tr>)}</tbody></table>{!history.length&&<p>Sin asignaciones para la fecha y turno.</p>}</div>}
+    {history&&<div className="table-wrap"><table><thead><tr><th>Integrante</th><th>Grupo</th></tr></thead><tbody>{history.map(a=><tr key={a.person_id}><td>{a.inventory_personnel?.full_name||people.find(p=>p.id===a.person_id)?.full_name||a.person_id}</td><td>{a.group_code||'Sin grupo'}</td></tr>)}</tbody></table>{!history.length&&<p>Sin asignaciones para la fecha y turno.</p>}</div>}
    </details>
   </>}
  </details>;
