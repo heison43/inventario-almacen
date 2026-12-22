@@ -1177,3 +1177,15 @@ tr.selected-row td:first-child { box-shadow: inset 4px 0 0 #0284c7; }
 .count-team-fields input,.count-team-fields select,.count-team-fields button{width:100%;min-width:0;max-width:100%;box-sizing:border-box;min-height:44px}
 .count-team-toggle{margin:8px 0 0;max-width:100%;white-space:normal}
 @media(max-width:620px){.count-team-fields{grid-template-columns:minmax(0,1fr);gap:10px}.count-team-toggle{width:100%}.count-team-panel{padding:12px}.count-team-fields input[type=date]{display:block;width:100%;min-width:0;max-width:100%}}
+
+/* Wider reconciliation text columns, confined to the table; Excel is unchanged. */
+.reconciliation-table table{min-width:1750px}
+.reconciliation-table th,.reconciliation-table td{vertical-align:middle;overflow-wrap:normal;word-break:normal}
+.reconciliation-table th:nth-child(1),.reconciliation-table td:nth-child(1){min-width:140px}
+.reconciliation-table th:nth-child(4),.reconciliation-table td:nth-child(4){min-width:130px;white-space:nowrap}
+.reconciliation-table th:nth-child(5),.reconciliation-table td:nth-child(5){min-width:260px;width:260px;max-width:350px;overflow-wrap:anywhere}
+.reconciliation-table th:nth-child(7),.reconciliation-table td:nth-child(7){min-width:300px;width:300px;max-width:440px;overflow-wrap:anywhere}
+.reconciliation-table th:nth-child(8),.reconciliation-table td:nth-child(8){min-width:150px;overflow-wrap:anywhere}
+.reconciliation-table th:nth-child(10),.reconciliation-table td:nth-child(10){min-width:130px;overflow-wrap:anywhere}
+.reconciliation-table th:nth-child(17),.reconciliation-table td:nth-child(17){min-width:200px;overflow-wrap:anywhere}
+.count-team-panel small{display:block;margin-top:5px}
