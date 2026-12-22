@@ -1,6 +1,6 @@
 import {useEffect,useRef,useState} from 'react';
 import {supabase,isSupabaseConfigured} from '../lib/supabaseClient.js';
-import {makeTeamRemoval} from '../lib/teamRosterRules.js';
+import {makeTeamRemoval,makeTeamAddition,makeTeamShiftChange} from '../lib/teamRosterRules.js';
 const GROUPS=Array.from({length:20},(_,i)=>'grupo'+(i+1));
 const today=()=>new Intl.DateTimeFormat('sv-SE',{timeZone:'America/Bogota',year:'numeric',month:'2-digit',day:'2-digit'}).format(new Date());
 const stamp=v=>new Date(v).toLocaleString('es-CO',{timeZone:'America/Bogota'});
@@ -11,7 +11,7 @@ export default function TeamRosterPanel(){
  const [busy,setBusy]=useState(false),[ready,setReady]=useState(false),[message,setMessage]=useState('');
  const [historyDate,setHistoryDate]=useState(today),[historyShift,setHistoryShift]=useState('dia'),[history,setHistory]=useState(null);
  const version=useRef(0);
- function loadSelection(rows,g){const t=rows.find(r=>r.group_code===g);setShift(t?.shift||'dia');setSelected(t?.person_ids||[]);}
+ function loadShift(rows,g){const t=rows.find(r=>r.group_code===g);setShift(t?.shift||'dia');}
  async function refresh(){
   const request=++version.current;setBusy(true);setReady(false);
   try{
@@ -20,22 +20,35 @@ export default function TeamRosterPanel(){
    if(p.error||t.error)throw Error((p.error||t.error).message);
    if(p.data.length===1000||!Array.isArray(t.data))throw Error('Consulta incompleta.');
    if(request!==version.current)return;
-   setPeople(p.data);setTeams(t.data);loadSelection(t.data,group);setReady(true);return true;
+   setPeople(p.data);setTeams(t.data);loadShift(t.data,group);setSelected([]);setReady(true);return true;
   }catch(error){if(request===version.current)setMessage(error.message);}
   finally{if(request===version.current)setBusy(false);}
  }
  useEffect(()=>{if(open)refresh();return()=>{version.current++;};},[open]);
  const current=teams.find(t=>t.group_code===group);
  const byPerson=new Map(teams.flatMap(t=>t.person_ids.map(id=>[id,t])));
+ const additions=selected.filter(id=>!current?.person_ids.includes(id));
  async function save(){
-  if(busy||!ready)return;
-  const transfers=selected.filter(id=>byPerson.has(id)&&byPerson.get(id).group_code!==group).length;
-  if(!window.confirm('Guardar '+group+' · turno '+(shift==='dia'?'día':'noche')+' · '+selected.length+' integrantes. Se reemplaza la configuración vigente de este grupo.'+(transfers?' '+transfers+' integrantes pasarán de otros grupos a este grupo.':'')+' Los conteos anteriores no cambiarán.'))return;
+  if(busy||!ready||!additions.length)return;
+  const transfers=additions.filter(id=>byPerson.has(id)&&byPerson.get(id).group_code!==group).length;
+  const effectiveShift=current?.shift||shift;
+  if(!window.confirm('Asignar '+additions.length+' integrantes a '+group+' · turno '+(effectiveShift==='dia'?'día':'noche')+'. Se conservan los '+(current?.person_ids.length||0)+' integrantes actuales.'+(transfers?' '+transfers+' personas pasarán de otros grupos al grupo de destino.':'')+' Los conteos anteriores no cambiarán.'))return;
   setBusy(true);setMessage('');
   try{
-   const {error}=await supabase.rpc('inventory_set_current_count_team',{p_group:group,p_shift:shift,p_people:selected,p_expected:current?.updated_at||null});
+   const {error}=await supabase.rpc('inventory_set_current_count_team',makeTeamAddition(current,group,effectiveShift,additions));
    if(error)throw Error(error.message);
-   await refresh();setMessage('Equipo vigente guardado. Los contadores deben sincronizar para descargarlo.');
+   if(await refresh())setMessage('Integrantes asignados sin reemplazar a los existentes. Los contadores deben sincronizar para descargar el cambio.');
+  }catch(error){setMessage(error.message);setBusy(false);}
+ }
+ async function changeShift(){
+  if(busy||!ready||!current)return;
+  const next=current.shift==='dia'?'noche':'dia';
+  if(!window.confirm('¿Cambiar TODO '+current.group_code+' ('+current.person_ids.length+' integrantes) a turno '+(next==='dia'?'día':'noche')+'? Se mantienen todos sus integrantes y los conteos anteriores.'+(selected.length?' Se descartará la selección pendiente.':'')))return;
+  setBusy(true);setMessage('');
+  try{
+   const {error}=await supabase.rpc('inventory_set_current_count_team',makeTeamShiftChange(current,next));
+   if(error)throw Error(error.message);
+   if(await refresh())setMessage('Turno del grupo actualizado. Los contadores deben sincronizar.');
   }catch(error){setMessage(error.message);setBusy(false);}
  }
  async function addPerson(event){
@@ -59,8 +72,7 @@ export default function TeamRosterPanel(){
   if(busy||!ready)return;
   const team=byPerson.get(person.id);
   if(!team)return;
-  const saved=current?.person_ids||[];
-  const dirty=shift!==(current?.shift||'dia')||selected.length!==saved.length||selected.some(id=>!saved.includes(id));
+  const dirty=selected.length>0;
   if(!window.confirm('¿Retirar a '+person.full_name+' de '+team.group_code+'? La persona seguirá activa, sin grupo asignado. Se conservarán el turno, los demás integrantes y los conteos anteriores.'+(dirty?' Los cambios no guardados del formulario se descartarán.':'')))return;
   setBusy(true);setMessage('');
   try{
@@ -93,18 +105,19 @@ export default function TeamRosterPanel(){
    </form>
    <h3>Equipos vigentes</h3>
    {teams.length?<div className="table-wrap"><table><thead><tr><th>Grupo</th><th>Turno</th><th>Integrantes</th><th>Última actualización</th></tr></thead><tbody>
-    {teams.map(t=><tr key={t.group_code}><td><button className="secondary-button" type="button" disabled={busy} onClick={()=>{setGroup(t.group_code);loadSelection(teams,t.group_code);}}>{t.group_code}</button></td><td>{t.shift==='dia'?'Día':'Noche'}</td><td>{t.snapshot?.members.join('; ')||'Sin integrantes'}</td><td>{stamp(t.updated_at)}</td></tr>)}
+    {teams.map(t=><tr key={t.group_code}><td><button className="secondary-button" type="button" disabled={busy} onClick={()=>{setGroup(t.group_code);loadShift(teams,t.group_code);}}>{t.group_code}</button></td><td>{t.shift==='dia'?'Día':'Noche'}</td><td>{t.snapshot?.members.join('; ')||'Sin integrantes'}</td><td>{stamp(t.updated_at)}</td></tr>)}
    </tbody></table></div>:<p>No hay equipos vigentes configurados. Las asignaciones anteriores por fecha se conservan en el historial; configura cada grupo una vez.</p>}
    <div className="form-grid three-cols">
-    <label>Grupo a configurar<select disabled={busy} value={group} onChange={e=>{setGroup(e.target.value);loadSelection(teams,e.target.value);}}>{GROUPS.map(g=><option key={g}>{g}</option>)}</select></label>
-    <label>Turno vigente<select disabled={busy} value={shift} onChange={e=>setShift(e.target.value)}><option value="dia">Día</option><option value="noche">Noche</option></select></label>
-    <button type="button" className="primary-button" disabled={busy} onClick={save}>Guardar equipo ({selected.length})</button>
+    <label>Grupo a configurar<select disabled={busy} value={group} onChange={e=>{setGroup(e.target.value);loadShift(teams,e.target.value);}}>{GROUPS.map(g=><option key={g}>{g}</option>)}</select></label>
+    <label>Turno del grupo<select disabled={busy||!!current} value={current?.shift||shift} onChange={e=>setShift(e.target.value)}><option value="dia">Día</option><option value="noche">Noche</option></select></label>
+    <button type="button" className="primary-button" disabled={busy||!additions.length} onClick={save}>Asignar integrantes ({additions.length})</button>
    </div>
-   <p>Marca la lista completa de integrantes del grupo seleccionado. Para retirar a una sola persona, usa el botón Retirar del grupo. Si marcas personas de otro grupo, se trasladarán al grupo actual al guardar. Una lista vacía deja el grupo sin integrantes. Los cambios se conservan hasta una nueva asignación.</p>
-   <div className="table-wrap"><table><thead><tr><th>Seleccionar</th><th>Integrante</th><th>Grupo vigente</th><th>Estado</th><th>Acciones</th></tr></thead><tbody>
+   {current&&<div className="button-row"><button type="button" className="secondary-button" disabled={busy} onClick={changeShift}>Cambiar turno de todo el grupo</button><small>El turno vigente se conserva al asignar integrantes.</small></div>}
+   <p>Marca únicamente las personas que quieres agregar o trasladar. Los integrantes actuales del grupo de destino se conservan. Para retirar a alguien, usa Retirar del grupo. Para cambiar el turno de una sola persona, asígnala a un grupo del turno correspondiente.</p>
+   <div className="table-wrap"><table><thead><tr><th>Seleccionar</th><th>Integrante</th><th>Grupo vigente</th><th>Turno</th><th>Estado</th><th>Acciones</th></tr></thead><tbody>
     {people.map(p=><tr key={p.id}>
      <td><input type="checkbox" aria-label={'Seleccionar '+p.full_name} disabled={busy||!p.active} checked={selected.includes(p.id)} onChange={e=>setSelected(ids=>e.target.checked?[...ids,p.id]:ids.filter(id=>id!==p.id))}/></td>
-     <td>{p.full_name}{p.staff_ref?' · '+p.staff_ref:''}</td><td>{byPerson.get(p.id)?.group_code||'Sin grupo'}</td>
+     <td>{p.full_name}{p.staff_ref?' · '+p.staff_ref:''}</td><td>{byPerson.get(p.id)?.group_code||'Sin grupo'}</td><td>{byPerson.has(p.id)?(byPerson.get(p.id).shift==='dia'?'Día':'Noche'):'—'}</td>
      <td><button type="button" className="secondary-button" disabled={busy} onClick={()=>setActive(p)}>{p.active?'Activo — desactivar':'Inactivo — activar'}</button></td>
      <td>{byPerson.has(p.id)?<button type="button" className="secondary-button" disabled={busy} onClick={()=>removeFromTeam(p)}>Retirar del grupo</button>:<span>Sin grupo</span>}</td>
     </tr>)}
