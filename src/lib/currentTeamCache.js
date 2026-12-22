@@ -25,6 +25,8 @@ export async function refreshCurrentTeams(user){
   const {data,error}=await supabase.rpc('inventory_list_current_count_teams');
   if(error)throw Error(error.message);
   if(!Array.isArray(data)||data.length>20||new Set(data.map(r=>r.group_code)).size!==data.length||data.some(r=>!/^grupo([1-9]|1[0-9]|20)$/.test(r.group_code)||!['dia','noche'].includes(r.shift)||!Number.isFinite(Date.parse(r.updated_at))||(r.snapshot!==null&&(!validTeamSnapshot(r.snapshot)||r.snapshot.group_code!==r.group_code||r.snapshot.shift!==r.shift))))throw Error('Configuración de equipos no válida.');
+  const {data:after}=await supabase.auth.getSession();
+  if(after?.session?.user?.id!==user.id)throw Error('La cuenta cambió durante la consulta.');
   const value={rows:data.map(({group_code,shift,updated_at,snapshot})=>({group_code,shift,updated_at,snapshot})),downloadedAt:new Date().toISOString()};
   // Commit complete replacement, including cleared groups; no merge with stale cache.
   await (await db()).put('teams',value,key);
