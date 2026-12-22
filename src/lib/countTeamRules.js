@@ -17,7 +17,7 @@ export function countTeamLabel(row){
  if(!team)return row?.assigned_group||'';
  return team.group_code+' — '+team.members.join('; ');
 }
-export function countTeamDescription(row){const t=parseCountTeam(row?.count_team);return t?countTeamLabel(row)+' · '+t.work_date+' · turno '+(t.shift==='dia'?'día':'noche'):(row?.assigned_group||'Sin grupo');}
+export function countTeamDescription(row){const t=parseCountTeam(row?.count_team);return t?countTeamLabel(row)+' · '+bogotaDate(new Date(t.observed_at))+' · turno '+(t.shift==='dia'?'día':'noche'):(row?.assigned_group||'Sin grupo');}
 
  // The persisted choice is scoped by project, account and group, not location.
  export function restoreTeamChoice(saved,group,now=new Date()){
@@ -36,3 +36,10 @@ export function countTeamDescription(row){const t=parseCountTeam(row?.count_team
   if(!value&&!choice.withoutTeam)throw Error('El equipo ya no corresponde al turno vigente. Actualízalo.');
   return value;
  }
+
+// V42: the administrator's immutable team version remains valid across days.
+// observed_at and bound_at are the actual time of each physical count.
+export function captureCurrentTeamValue(snapshot,group,now=new Date()){
+ if(!validTeamSnapshot(snapshot)||snapshot.group_code!==group)return null;
+ const iso=now.toISOString();return JSON.stringify({...snapshot,observed_at:iso,bound_at:iso});
+}
