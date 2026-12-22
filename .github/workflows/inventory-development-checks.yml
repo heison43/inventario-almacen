@@ -5,6 +5,7 @@ on:
     branches:
       - feature/inventario-general-2027
       - release/inventario-2027
+      - feature/equipos-vigentes-v42
   workflow_dispatch:
 
 permissions:
@@ -16,7 +17,7 @@ concurrency:
 
 jobs:
   validate:
-    if: github.ref == 'refs/heads/feature/inventario-general-2027' || github.ref == 'refs/heads/release/inventario-2027'
+    if: github.ref == 'refs/heads/feature/inventario-general-2027' || (github.ref == 'refs/heads/release/inventario-2027' || github.ref == 'refs/heads/feature/equipos-vigentes-v42')
     runs-on: ubuntu-latest
     timeout-minutes: 15
     steps:
