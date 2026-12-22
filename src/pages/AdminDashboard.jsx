@@ -13,8 +13,8 @@ import ReopenHistoryPanel from '../components/ReopenHistoryPanel.jsx';
 import { deleteCampaignEverywhere, pullFromSupabase, pushCampaignBundle, syncPendingChanges } from '../lib/remoteSync.js';
 
 const GROUPS = Array.from({ length: 20 }, (_, index) => `grupo${index + 1}`);
-const visibleMappingFields = ['material_code', 'material_name', 'material_name_cn', 'unit', 'system_qty', 'location', 'department', 'warehouse'];
-const technicalMappingFields = ['batch', 'purchase_order', 'unit_price', 'total_value'];
+const visibleMappingFields = ['material_code', 'material_name', 'material_name_cn', 'unit', 'system_qty', 'location', 'department', 'warehouse', 'batch'];
+const technicalMappingFields = ['purchase_order', 'unit_price', 'total_value'];
 
 function FieldSelector({ field, mapping, setMapping, columns }) {
   return (
@@ -347,7 +347,7 @@ export default function AdminDashboard({ user, onOpenReconciliation,onOpenLookup
         <div className="section-title">
           <div>
             <h2>Cargar inventario de zona</h2>
-            <p>Sube la plantilla oficial de inventario. El sistema consolida por almacén + zona + ubicación + código.</p>
+            <p>Sube la plantilla oficial de inventario. El sistema agrupa las cantidades por almacén, zona, ubicación, código, UM y lote (si se informa). No es necesario sumar las líneas previamente.</p>
           </div>
           <button type="button" className="secondary-button" onClick={()=>{try{downloadInventoryTemplate();}catch(error){setMessage("No se pudo descargar la plantilla: "+error.message);}}}>
             Descargar plantilla
@@ -377,7 +377,7 @@ export default function AdminDashboard({ user, onOpenReconciliation,onOpenLookup
         </label>
 
         <div className="info-box soft">
-          La zona se calcula automáticamente desde la ubicación. Ejemplo: <strong>2H01H0203</strong> pertenece a la zona <strong>2H01H02</strong>. El mapeo principal sigue la plantilla oficial: código, descripción, descripción en chino, UM, inventario total, ubicación, solicitante y almacén.
+          La zona se calcula automáticamente desde la ubicación. Ejemplo: <strong>2H01H0203</strong> pertenece a la zona <strong>2H01H02</strong>. El mapeo principal sigue la plantilla oficial: código, descripción, descripción en chino, UM, inventario total, ubicación, solicitante, almacén y lote (opcional).
         </div>
 
         <label>
@@ -413,7 +413,7 @@ export default function AdminDashboard({ user, onOpenReconciliation,onOpenLookup
             </div>
             <details className="assignment-panel technical-mapping">
               <summary>Ajustes técnicos de importación</summary>
-              <p className="muted-text">Normalmente no tienes que modificar estos campos. Si la plantilla no trae lote, el sistema usará S/L automáticamente.</p>
+              <p className="muted-text">Normalmente no tienes que modificar estos campos.</p>
               <div className="mapping-grid three-cols">
                 {technicalFields.map((field) => (
                   <FieldSelector key={field.key} field={field} mapping={mapping} setMapping={setMapping} columns={fileInfo.columns} />
