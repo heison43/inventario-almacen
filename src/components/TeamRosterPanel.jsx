@@ -1,5 +1,6 @@
 import {useEffect,useRef,useState} from 'react';
 import {supabase,isSupabaseConfigured} from '../lib/supabaseClient.js';
+import {makeTeamRemoval} from '../lib/teamRosterRules.js';
 const GROUPS=Array.from({length:20},(_,i)=>'grupo'+(i+1));
 const today=()=>new Intl.DateTimeFormat('sv-SE',{timeZone:'America/Bogota',year:'numeric',month:'2-digit',day:'2-digit'}).format(new Date());
 const stamp=v=>new Date(v).toLocaleString('es-CO',{timeZone:'America/Bogota'});
@@ -19,7 +20,7 @@ export default function TeamRosterPanel(){
    if(p.error||t.error)throw Error((p.error||t.error).message);
    if(p.data.length===1000||!Array.isArray(t.data))throw Error('Consulta incompleta.');
    if(request!==version.current)return;
-   setPeople(p.data);setTeams(t.data);loadSelection(t.data,group);setReady(true);
+   setPeople(p.data);setTeams(t.data);loadSelection(t.data,group);setReady(true);return true;
   }catch(error){if(request===version.current)setMessage(error.message);}
   finally{if(request===version.current)setBusy(false);}
  }
@@ -48,11 +49,26 @@ export default function TeamRosterPanel(){
  }
  async function setActive(person){
   if(busy||!ready)return;
-  if(person.active&&byPerson.has(person.id)){setMessage('Retira primero al integrante de su equipo vigente y guarda el equipo.');return;}
+  if(person.active&&byPerson.has(person.id)){setMessage('Primero pulsa Retirar del grupo. Después puedes desactivar al integrante.');return;}
   if(!window.confirm((person.active?'Desactivar':'Activar')+' a '+person.full_name+'?'))return;
   setBusy(true);
   try{const {data,error}=await supabase.from('inventory_personnel').update({active:!person.active}).eq('id',person.id).select('id').single();if(error||!data)throw Error(error?.message||'No se confirmó el cambio.');await refresh();setMessage('Estado del integrante actualizado.');}
   catch(error){setMessage(error.message);setBusy(false);}
+ }
+ async function removeFromTeam(person){
+  if(busy||!ready)return;
+  const team=byPerson.get(person.id);
+  if(!team)return;
+  const saved=current?.person_ids||[];
+  const dirty=shift!==(current?.shift||'dia')||selected.length!==saved.length||selected.some(id=>!saved.includes(id));
+  if(!window.confirm('¿Retirar a '+person.full_name+' de '+team.group_code+'? La persona seguirá activa, sin grupo asignado. Se conservarán el turno, los demás integrantes y los conteos anteriores.'+(dirty?' Los cambios no guardados del formulario se descartarán.':'')))return;
+  setBusy(true);setMessage('');
+  try{
+   const {error}=await supabase.rpc('inventory_set_current_count_team',makeTeamRemoval(team,person.id));
+   if(error)throw Error(error.message);
+   const refreshed=await refresh();
+   if(refreshed)setMessage('Integrante retirado del grupo. Sigue activo y puede asignarse nuevamente. Los contadores deben sincronizar para recibir el cambio.');
+  }catch(error){setMessage(error.message);setBusy(false);}
  }
  async function loadHistory(){
   setHistory(null);setBusy(true);
@@ -84,12 +100,13 @@ export default function TeamRosterPanel(){
     <label>Turno vigente<select disabled={busy} value={shift} onChange={e=>setShift(e.target.value)}><option value="dia">Día</option><option value="noche">Noche</option></select></label>
     <button type="button" className="primary-button" disabled={busy} onClick={save}>Guardar equipo ({selected.length})</button>
    </div>
-   <p>Marca la lista completa de integrantes del grupo seleccionado. Desmarca para retirar. Si marcas personas de otro grupo, se trasladarán al grupo actual al guardar. Una lista vacía deja el grupo sin integrantes. Los cambios se conservan hasta una nueva asignación.</p>
-   <div className="table-wrap"><table><thead><tr><th>Seleccionar</th><th>Integrante</th><th>Grupo vigente</th><th>Estado</th></tr></thead><tbody>
+   <p>Marca la lista completa de integrantes del grupo seleccionado. Para retirar a una sola persona, usa el botón Retirar del grupo. Si marcas personas de otro grupo, se trasladarán al grupo actual al guardar. Una lista vacía deja el grupo sin integrantes. Los cambios se conservan hasta una nueva asignación.</p>
+   <div className="table-wrap"><table><thead><tr><th>Seleccionar</th><th>Integrante</th><th>Grupo vigente</th><th>Estado</th><th>Acciones</th></tr></thead><tbody>
     {people.map(p=><tr key={p.id}>
      <td><input type="checkbox" aria-label={'Seleccionar '+p.full_name} disabled={busy||!p.active} checked={selected.includes(p.id)} onChange={e=>setSelected(ids=>e.target.checked?[...ids,p.id]:ids.filter(id=>id!==p.id))}/></td>
      <td>{p.full_name}{p.staff_ref?' · '+p.staff_ref:''}</td><td>{byPerson.get(p.id)?.group_code||'Sin grupo'}</td>
      <td><button type="button" className="secondary-button" disabled={busy} onClick={()=>setActive(p)}>{p.active?'Activo — desactivar':'Inactivo — activar'}</button></td>
+     <td>{byPerson.has(p.id)?<button type="button" className="secondary-button" disabled={busy} onClick={()=>removeFromTeam(p)}>Retirar del grupo</button>:<span>Sin grupo</span>}</td>
     </tr>)}
    </tbody></table></div>
    <details className="assignment-panel"><summary>Asignaciones anteriores por fecha y turno (solo lectura)</summary>
