@@ -129,7 +129,7 @@ export default function TeamRosterPanel(){
      <td><input type="checkbox" aria-label={'Seleccionar '+p.full_name} disabled={busy||!p.active} checked={selected.includes(p.id)} onChange={e=>setSelected(ids=>e.target.checked?[...ids,p.id]:ids.filter(id=>id!==p.id))}/></td>
      <td>{p.full_name}{p.staff_ref?' · '+p.staff_ref:''}</td><td>{byPerson.get(p.id)?.group_code||'Sin grupo'}</td><td>{byPerson.has(p.id)?(byPerson.get(p.id).shift==='dia'?'Día':'Noche'):'—'}</td>
      <td><button type="button" className="secondary-button" disabled={busy} onClick={()=>setActive(p)}>{p.active?'Activo — desactivar':'Inactivo — activar'}</button></td>
-     <td><div className="button-row">{byPerson.has(p.id)?<button type="button" className="secondary-button" disabled={busy} onClick={()=>removeFromTeam(p)}>Retirar del grupo</button>:<button type="button" className="secondary-button" disabled={busy} onClick={()=>removePerson(p)}>Eliminar integrante</button>}</div></td>
+     <td><div className="button-row">{byPerson.has(p.id)?<button type="button" className="secondary-button" disabled={busy} onClick={()=>removeFromTeam(p)}>Retirar del grupo</button>:<button type="button" className="danger-button" disabled={busy} onClick={()=>removePerson(p)}>Eliminar integrante</button>}</div></td>
     </tr>)}
    </tbody></table></div>
    <details className="assignment-panel"><summary>Asignaciones anteriores por fecha y turno (solo lectura)</summary>
