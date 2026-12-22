@@ -12,7 +12,7 @@ export const REQUIRED_FIELDS = [
   { key: 'location', label: 'Ubicación', required: true, visible: true, help: 'Columna real de la plantilla: Ubicación. De aquí se calcula la zona: 2H01H0203 → 2H01H02.' },
   { key: 'department', label: 'Departamento Solicitante', required: false, visible: true, help: 'Columna real de la plantilla: Departamento Solicitante.' },
   { key: 'warehouse', label: 'Almacen', required: false, visible: true, help: 'Columna real de la plantilla: Almacen. Si no se selecciona, usa el almacén por defecto.' },
-  { key: 'batch', label: 'Lote', required: false, visible: false, help: 'Opcional. Si la plantilla no trae lote, el sistema usará S/L.' },
+  { key: 'batch', label: 'Lote (opcional)', required: false, visible: true, help: 'Conserva el lote para consultar el detalle durante el conteo. Si se deja vacío o no se incluye, el sistema usará S/L.' },
   { key: 'purchase_order', label: 'Orden compra / doc. SAP', required: false, visible: false },
   { key: 'unit_price', label: 'Precio unitario', required: false, visible: false },
   { key: 'total_value', label: 'Valor total', required: false, visible: false }
@@ -23,13 +23,13 @@ export const REQUIRED_FIELDS = [
 export function buildInventoryTemplateWorkbook(){
  const headers=REQUIRED_FIELDS.filter(field=>field.visible).map(field=>field.label);
  const sheet=XLSX.utils.aoa_to_sheet([headers]);
- sheet['!cols']=[23,42,34,12,24,25,33,20].map(wch=>({wch}));
+ sheet['!cols']=[23,42,34,12,24,25,33,20,24].map(wch=>({wch}));
  // Reserve formatted text cells for identifier columns. Empty stub cells
  // must not be interpreted as inventory records by the importer.
  for(let r=2;r<=1001;r++){
-  for(const col of ['A','D','F','G','H'])sheet[col+r]={t:'s',v:'',z:'@'};
+  for(const col of ['A','D','F','G','H','I'])sheet[col+r]={t:'s',v:'',z:'@'};
  }
- sheet['!ref']='A1:H1001';
+ sheet['!ref']='A1:I1001';
  const wb=XLSX.utils.book_new();
  XLSX.utils.book_append_sheet(wb,sheet,'Inventario');
  return wb;
@@ -103,6 +103,7 @@ const aliases = {
     'und'
   ],
   batch: [
+    'lote (opcional)',
     'no. de lote',
     'nro lote',
     'numero de lote',
