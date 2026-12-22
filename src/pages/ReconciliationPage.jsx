@@ -409,7 +409,7 @@ export default function ReconciliationPage({ selectedCampaignId,user,periodId,hi
         </label>
       </div>
 
-      <div className="responsive-table">
+      <div className="responsive-table reconciliation-table">
         <table>
           <thead>
             <tr>
