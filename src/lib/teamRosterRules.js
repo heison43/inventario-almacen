@@ -6,3 +6,9 @@ export function makeTeamAssignments(date,shift,group,personIds){
  if(!ids.length||ids.some(id=>typeof id!=='string'||!id.trim()))throw Error('Selecciona integrantes.');
  return ids.map(person_id=>({work_date:date,shift,group_code:group,person_id}));
 }
+
+// Remove one member from the persisted team, never from an unsaved form draft.
+export function makeTeamRemoval(team,personId){
+ if(!team||!/^grupo([1-9]|1[0-9]|20)$/.test(team.group_code)||!['dia','noche'].includes(team.shift)||!Number.isFinite(Date.parse(team.updated_at))||!Array.isArray(team.person_ids)||!team.person_ids.includes(personId))throw Error('El integrante no pertenece a un equipo vigente. Actualiza el personal.');
+ return {p_group:team.group_code,p_shift:team.shift,p_people:team.person_ids.filter(id=>id!==personId),p_expected:team.updated_at};
+}
