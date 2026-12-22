@@ -22,7 +22,7 @@ import { pullLocationFromSupabase } from '../lib/remoteSync.js';
 import {campaignInActivePeriod} from '../lib/inventoryPeriodRules.js';
 import { formatNumber, getStatusFromDifference, statusLabel } from '../lib/utils.js';
 import {useCountTeam,countTeamEnabled} from '../lib/useCountTeam.js';
-import {rebindCountTeam,bogotaDate,countTeamLabel} from '../lib/countTeamRules.js';
+import {rebindCountTeam,countTeamLabel} from '../lib/countTeamRules.js';
 import { assertCountAssignment } from '../lib/groupScope.js';
 import { parsePhysicalQuantity, locationIsClosed } from '../lib/countIntegrity.js';
 
@@ -456,21 +456,12 @@ export default function CountPage({ user, campaignId, locationId, selectedGroup,
 
       {team.enabled&&<div className="info-box count-team-panel" role="status">
         <strong>Equipo de conteo · {location.assigned_group}</strong>
-        {team.busy?<p className="count-team-note">Verificando equipo del turno…</p>:<>
-          {team.ready&&<><p className="count-team-note">{team.date} · Turno {team.shift==='dia'?'día':'noche'}</p>{team.snapshot?<p className="count-team-members">{team.snapshot.members.join(' · ')}</p>:<p className="count-team-note">Sin integrantes registrados por decisión expresa.</p>}
-            <button type="button" className="secondary-button count-team-toggle" disabled={quickBusy||quickDirty} onClick={team.edit}>{team.editing?'Ocultar ajustes':'Cambiar turno / actualizar equipo'}</button></>}
-          {(!team.ready||team.editing)&&<>
-            {!team.ready&&<p className="count-team-note">Confirma el turno una vez por grupo. Los conteos conservarán sus integrantes.</p>}
-            <div className="count-team-fields">
-              <label>Fecha del turno<input type="date" max={bogotaDate()} value={team.date} disabled={quickBusy||quickDirty} onChange={e=>team.choose(e.target.value,team.shift)}/></label>
-              <label>Turno<select value={team.shift} disabled={quickBusy||quickDirty} onChange={e=>team.choose(team.date,e.target.value)}><option value="">Seleccionar turno</option><option value="dia">Día</option><option value="noche">Noche</option></select></label>
-              <button type="button" className="secondary-button" disabled={!team.shift||quickBusy||quickDirty} onClick={team.refresh}>Actualizar equipo</button>
-            </div>
-            {!team.ready&&team.shift&&!team.snapshot&&<button type="button" className="secondary-button count-team-toggle" disabled={quickBusy||quickDirty} onClick={team.skip}>Continuar sin integrantes</button>}
-          </>}
-          {team.message&&<small>{team.message}</small>}
+        {team.busy?<p className="count-team-note">Cargando equipo automáticamente…</p>:<>
+          {team.shift&&<p className="count-team-note">Turno {team.shift==='dia'?'día':'noche'}</p>}
+          {team.snapshot?<p className="count-team-members">{team.snapshot.members.join(' · ')}</p>:<p className="count-team-note"><strong>Sin integrantes verificados.</strong> Puedes contar; el registro quedará sin nombres.</p>}
+          <small>{team.message}</small>
+          {team.downloadedAt&&<small>Última descarga: {new Date(team.downloadedAt).toLocaleString('es-CO',{timeZone:'America/Bogota'})}</small>}
         </>}
-        {teamBlocked&&<p className="count-team-note"><strong>Confirma el equipo antes de registrar cantidades.</strong></p>}
       </div>}
       {closed && <div className="info-box" role="status">Ubicación finalizada: consulta en solo lectura. Si necesitas realizar una corrección, solicita al administrador la reapertura de esta ubicación.</div>}
       {blind&&<p className="info-box">Conteo ciego: registra lo observado físicamente. Las diferencias se revisan en conciliación.</p>}
