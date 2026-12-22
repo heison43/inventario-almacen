@@ -1,3 +1,4 @@
+import {refreshCurrentTeams,countTeamEnabled} from './currentTeamCache.js';
 import {
   listPendingDeletedRecords,
   listCampaigns,
@@ -555,6 +556,7 @@ async function performPull(user = null,{full=false}={}) {
       pruneLocationIds: scopedLocationIds
     });
 
+    if(countTeamEnabled&&user?.id)await refreshCurrentTeams(user);
     return {
       ok: base.deferred===0,
       message: `Datos actualizados (${base.mode}). Campañas: ${campaigns.length}, ubicaciones: ${locations.length}, base descargada: ${base.downloaded}, base local verificada: ${base.reused}, conteos remotos: ${groupCounts.length}, nuevos limpiados: ${prunedFoundItems}.${base.deferred?' Base diferida por trabajo local pendiente: '+base.deferred+' ubicaciones.':''}`
