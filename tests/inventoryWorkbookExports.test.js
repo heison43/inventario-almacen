@@ -13,9 +13,11 @@ test('plantilla Excel reutilizable sin registros de ejemplo y con encabezados of
  const roundTrip=XLSX.read(XLSX.write(wb,{type:'array',bookType:'xlsx'}),{type:'array',cellNF:true});
  const sheet=roundTrip.Sheets.Inventario;
  const headers=REQUIRED_FIELDS.filter(f=>f.visible).map(f=>f.label);
- assert.equal(headers.length,8);
- assert.deepEqual(XLSX.utils.sheet_to_json(sheet,{header:1,range:'A1:H1'})[0],headers);
+ assert.equal(headers.length,9);
+ assert.deepEqual(XLSX.utils.sheet_to_json(sheet,{header:1,range:'A1:I1'})[0],headers);
  assert.equal(sheet.A2.z,'@');
+ assert.equal(sheet.I2.z,'@');
+ assert.equal(headers[8],'Lote (opcional)');
  assert.equal((await parseInventoryFile(fileFromWorkbook(wb))).rows.length,0);
  XLSX.utils.sheet_add_aoa(wb.Sheets.Inventario,[['000012','Material de prueba','','EA',0,'2H01H0203','','Higabra']],{origin:'A2'});
  const parsed=await parseInventoryFile(fileFromWorkbook(wb));
