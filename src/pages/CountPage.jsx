@@ -547,7 +547,7 @@ export default function CountPage({ user, campaignId, locationId, selectedGroup,
             </label>
             <label>
               Cantidad física *
-              <input type="number" step="0.001" value={foundForm.physical_qty} onChange={(e) => setFoundForm((current) => ({ ...current, physical_qty: e.target.value }))} />
+              <input className="manual-quantity" type="number" inputMode="decimal" onKeyDown={e=>{if(e.key==='ArrowUp'||e.key==='ArrowDown')e.preventDefault();}} onWheel={e=>{if(document.activeElement===e.currentTarget)e.currentTarget.blur();}} step="0.001" value={foundForm.physical_qty} onChange={(e) => setFoundForm((current) => ({ ...current, physical_qty: e.target.value }))} />
             </label>
             <label>
               Estado físico
@@ -557,7 +557,7 @@ export default function CountPage({ user, campaignId, locationId, selectedGroup,
             </label>
             <label>
               Cantidad afectada
-              <input type="number" step="0.001" value={foundForm.condition_qty} onChange={(e) => setFoundForm((current) => ({ ...current, condition_qty: e.target.value }))} placeholder="0 si todo está bien" />
+              <input className="manual-quantity" type="number" inputMode="decimal" onKeyDown={e=>{if(e.key==='ArrowUp'||e.key==='ArrowDown')e.preventDefault();}} onWheel={e=>{if(document.activeElement===e.currentTarget)e.currentTarget.blur();}} step="0.001" value={foundForm.condition_qty} onChange={(e) => setFoundForm((current) => ({ ...current, condition_qty: e.target.value }))} placeholder="0 si todo está bien" />
             </label>
             <label>
               Comentario
@@ -638,7 +638,7 @@ export default function CountPage({ user, campaignId, locationId, selectedGroup,
                     <td>{blind?'Oculto':formatNumber(item.system_qty)}</td>
                     <td>
                       <input
-                        className="qty-input" disabled={closed||teamBlocked}
+                        className="qty-input" inputMode="decimal" onKeyDown={e=>{if(e.key==='ArrowUp'||e.key==='ArrowDown')e.preventDefault();}} onWheel={e=>{if(document.activeElement===e.currentTarget)e.currentTarget.blur();}} disabled={closed||teamBlocked}
                         type="number"
                         step="0.001"
                         value={physical ?? ''}
@@ -660,7 +660,7 @@ export default function CountPage({ user, campaignId, locationId, selectedGroup,
                     </td>
                     <td>
                       <input
-                        className="small-number-input" disabled={closed||teamBlocked}
+                        className="small-number-input" inputMode="decimal" onKeyDown={e=>{if(e.key==='ArrowUp'||e.key==='ArrowDown')e.preventDefault();}} onWheel={e=>{if(document.activeElement===e.currentTarget)e.currentTarget.blur();}} disabled={closed||teamBlocked}
                         type="number"
                         step="0.001"
                         value={item.count?.condition_qty ?? ''}
