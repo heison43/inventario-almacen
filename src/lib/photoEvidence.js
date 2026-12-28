@@ -55,7 +55,7 @@ export async function saveEvidence(user,item,file){
   const [existing,owned]=await Promise.all([store.index('target_key').count(target.target_key),store.index('owner').getAll(target.owner)]);
   try{validatePhotoCapacity(existing,owned.reduce((n,r)=>n+r.blob.size,0),blob.size);}
   catch(error){await tx.done;throw error;}
-  const row={...target,id:crypto.randomUUID(),created_at:new Date().toISOString(),blob};
+  const row={...target,id:crypto.randomUUID(),created_at:new Date().toISOString(),blob,local_delete_safe:true};
   await store.add(row);await tx.done;return row;
  }finally{database.close();}
 }
@@ -125,4 +125,25 @@ export async function confirmEvidenceUpload(user,id,sha256,project){
   if(row?.owner===user.id)await tx.store.put({...row,remote_confirmation:{sha256,project,confirmed_at:new Date().toISOString()}});
   await tx.done;
  }finally{database.close();}
+}
+
+// Use the same cross-tab lock as remote upload. Legacy/restored images are
+// deliberately protected because a previous upload may have been attempted.
+export async function deleteLocalEvidence(user,item,id){
+ const target=evidenceTarget(user,item);
+ if(!navigator.locks)throw Error('Este navegador no admite el bloqueo seguro para eliminar fotografías.');
+ return navigator.locks.request('inventario-almacen-sync',{ifAvailable:true},async lock=>{
+  if(!lock)throw Error('Hay una sincronización en curso. Intenta nuevamente cuando termine.');
+  const database=await db();
+  try{
+   const tx=database.transaction(STORE,'readwrite');
+   const row=await tx.store.get(id);
+   if(!row||row.owner!==target.owner||row.target_key!==target.target_key||row.local_delete_safe!==true||row.remote_confirmation){await tx.done;throw Error('Solo se pueden eliminar fotos locales nuevas que no hayan iniciado el envío.');}
+   await tx.store.delete(id);await tx.done;
+  }finally{database.close();}
+ });
+}
+export async function markEvidenceUploadStarted(user,id){
+ const database=await db();
+ try{const tx=database.transaction(STORE,'readwrite');const row=await tx.store.get(id);if(!row||row.owner!==user.id){await tx.done;throw Error('La foto ya no está disponible en este dispositivo.');}await tx.store.put({...row,local_delete_safe:false});await tx.done;}finally{database.close();}
 }
