@@ -1,6 +1,7 @@
 export function validatePeriodTransition(action,input){
  const reason=String(input.reason||'').trim();
- if(reason.length<10||reason.length>500)throw Error('Ingresa un motivo de 10 a 500 caracteres.');
+ const min=action==='activate'?1:10;
+ if(reason.length<min||reason.length>500)throw Error('Ingresa un motivo de '+min+' a 500 caracteres.');
  if(action==='activate'){
   const cut_date=String(input.cut_date||'');
   const d=new Date(cut_date+'T00:00:00Z');
