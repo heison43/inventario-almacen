@@ -3,7 +3,7 @@ import InventoryPeriodsPanel from '../components/InventoryPeriodsPanel.jsx';
 import {periodLookupEnabled,listInventoryPeriods} from '../lib/periodLookup.js';
 import {activeInventoryPeriods,requireActiveInventoryPeriod} from '../lib/inventoryPeriodRules.js';
 import { FileSpreadsheet, RefreshCw, Trash2, UsersRound } from 'lucide-react';
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useState, useRef } from 'react';
 import { listAppUsers, listCampaigns, listLocations, getLocation, readPendingCountQueue, saveLocations, updateLocation, updateLocationsBulk } from '../lib/db.js';
 import { autoDetectMapping, createCampaignFromRows, parseInventoryFile, REQUIRED_FIELDS, downloadInventoryTemplate } from '../lib/importInventory.js';
 import { deriveZoneFromLocation, formatNumber, statusLabel } from '../lib/utils.js';
@@ -11,6 +11,11 @@ import { parseCutDate } from '../lib/zonePreparation.js';
 import { isSupabaseConfigured, supabase } from '../lib/supabaseClient.js';
 import ReopenHistoryPanel from '../components/ReopenHistoryPanel.jsx';
 import { deleteCampaignEverywhere, pullFromSupabase, pushCampaignBundle, syncPendingChanges } from '../lib/remoteSync.js';
+
+function CampaignCutDate({value,onChange,disabled}){
+ const dialog=useRef(null);const [draft,setDraft]=useState('');
+ return <div className="campaign-cut-date"><span>Fecha y hora del archivo de inventario (opcional, hora Colombia)</span><button type="button" className="secondary-button" disabled={disabled} onClick={()=>{setDraft(value);dialog.current.showModal();}}>{value?value.replace('T',' '):'Seleccionar fecha y hora'}</button><small>Si se deja en blanco, se registra la fecha de creación de la campaña.</small><dialog ref={dialog} className="inventory-dialog" aria-label="Fecha y hora del archivo"><h3>Fecha y hora del archivo (Colombia)</h3><label>Fecha y hora<input type="datetime-local" value={draft} onChange={e=>setDraft(e.target.value)}/></label><div className="button-row"><button type="button" className="primary-button" onClick={()=>{onChange(draft);dialog.current.close();}}>Confirmar fecha y hora</button><button type="button" className="secondary-button" onClick={()=>dialog.current.close()}>Cancelar</button><button type="button" className="secondary-button" onClick={()=>setDraft('')}>Dejar en blanco</button></div></dialog></div>;
+}
 
 const GROUPS = Array.from({ length: 20 }, (_, index) => `grupo${index + 1}`);
 const visibleMappingFields = ['material_code', 'material_name', 'material_name_cn', 'unit', 'system_qty', 'location', 'department', 'warehouse', 'batch'];
@@ -380,13 +385,9 @@ export default function AdminDashboard({ user, onOpenReconciliation,onOpenLookup
           La zona se calcula automáticamente desde la ubicación. Ejemplo: <strong>2H01H0203</strong> pertenece a la zona <strong>2H01H02</strong>. El mapeo principal sigue la plantilla oficial: código, descripción, descripción en chino, UM, inventario total, ubicación, solicitante, almacén y lote (opcional).
         </div>
 
-        <label>
-          Fecha y hora del archivo de inventario (opcional, hora Colombia)
-          <input type="datetime-local" value={cutDate} onChange={e=>setCutDate(e.target.value)}/>
-          <small>Si se deja en blanco, se registra la fecha de creación de la campaña.</small>
-        </label>
+        <CampaignCutDate value={cutDate} onChange={setCutDate} disabled={loading}/>
 
-        {import.meta.env.VITE_ENABLE_BLIND_COUNT === 'true' && <label className="inline-check">
+        {import.meta.env.VITE_ENABLE_BLIND_COUNT === 'true' && <label className="inline-check campaign-blind-option">
           <input type="checkbox" checked={blindCount} onChange={e=>setBlindCount(e.target.checked&&window.confirm("¿Deseas activar el conteo ciego para esta campaña?\n\nLos contadores no verán las cantidades del sistema ni las diferencias durante el conteo. Podrán registrar las cantidades físicas observadas. Los administradores conservarán su vista normal."))} disabled={loading}/>
           <span>Conteo ciego (opcional)<small className="admin-check-help">Oculta cantidades y diferencias en la pantalla de conteo para los contadores. No restringe el acceso a otros módulos ni a la base local.</small></span>
         </label>}
