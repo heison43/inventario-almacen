@@ -1,6 +1,6 @@
 import {supabase,isSupabaseConfigured} from './supabaseClient.js';
 import {getCurrentProfile} from './authService.js';
-import {listOwnerEvidence,confirmEvidenceUpload} from './photoEvidence.js';
+import {listOwnerEvidence,confirmEvidenceUpload,markEvidenceUploadStarted} from './photoEvidence.js';
 import {photoMetadata,matchesPhotoMetadata,photoWasConfirmed,indexEvidence} from './photoRemoteRules.js';
 
 const env=import.meta.env||{};
@@ -39,6 +39,7 @@ export async function syncPhotoEvidence(user){
    try{
     await requireProfile(profile);
     const expected=photoMetadata(row,profile.id,await digest(row.blob));
+    await markEvidenceUploadStarted(profile,row.id);
     let remote=await fetchMetadata(row.id);
     if(!remote){
      if(env.VITE_ENABLE_INVENTORY_PERIODS==='true'){
