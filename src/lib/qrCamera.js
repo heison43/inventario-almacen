@@ -21,8 +21,12 @@ export async function requestFocus(track,mode){
   const {focusMode:old,advanced=[],...base}=current;
   const remaining=advanced.map(({focusMode:ignored,...rest})=>rest).filter(x=>Object.keys(x).length);
   // Preserve stream constraints; request the mode explicitly instead of a silently skipped advanced constraint.
-  try{await track.applyConstraints({...base,focusMode:{exact:mode},...(remaining.length?{advanced:remaining}:{})});}
-  catch{await track.applyConstraints({...base,advanced:[...remaining,{focusMode:mode}]});}
+  try{
+   await track.applyConstraints({...base,focusMode:{exact:mode},...(remaining.length?{advanced:remaining}:{})});
+   if(track.getSettings?.().focusMode===mode)return true;
+  }catch{/* Older implementations may only accept advanced image constraints. */}
+  if(track.readyState==='ended')return false;
+  await track.applyConstraints({...base,advanced:[...remaining,{focusMode:mode}]});
   return track.getSettings?.().focusMode===mode;
  }catch{return false;}
 }
