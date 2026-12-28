@@ -7,8 +7,8 @@ const labels={INSERT:'Registro inicial',UPDATE:'Modificación',DELETE:'Eliminaci
 const qty=v=>v?.physical_qty==null?'—':String(v.physical_qty);
 export default function CountHistoryPage({user}){
  const [periods,setPeriods]=useState([]),[period,setPeriod]=useState('');
- const [filters,setFilters]=useState({code:'',campaign:'',group:'',action:'changes'});
- const [applied,setApplied]=useState({code:'',campaign:'',group:'',action:'changes'});
+ const [filters,setFilters]=useState({code:'',campaign:'',location:'',group:'',action:'changes'});
+ const [applied,setApplied]=useState({code:'',campaign:'',location:'',group:'',action:'changes'});
  const [campaigns,setCampaigns]=useState([]),[rows,setRows]=useState([]),[offset,setOffset]=useState(0),[busy,setBusy]=useState(false),[error,setError]=useState('');
  const request=useRef(0);
  async function load(next=0,scope=filters){
@@ -19,6 +19,7 @@ export default function CountHistoryPage({user}){
    else if(scope.action!=='all')query=query.eq('action',scope.action);
    if(scope.code.trim())query=query.eq('material_code',scope.code.trim());
    if(scope.campaign)query=query.eq('campaign_id',scope.campaign);
+   if(scope.location?.trim())query=query.eq('location',scope.location.trim().toUpperCase());
    if(scope.group)query=query.eq('assigned_group',scope.group);
    const {data,error}=await query;if(error)throw Error(error.message);
    if(request.current===generation){setRows(data||[]);setOffset(next);setApplied({...scope});}
@@ -35,6 +36,7 @@ export default function CountHistoryPage({user}){
   <label>Código exacto<input value={filters.code} onChange={e=>setFilters(f=>({...f,code:e.target.value}))}/></label>
   {periodLookupEnabled&&<label>Inventario<select value={period} onChange={e=>{request.current++;setBusy(false);setPeriod(e.target.value);setFilters(f=>({...f,campaign:''}));setRows([]);setError('');setOffset(0);}}><option value="">Todos los inventarios</option>{periods.map(p=><option key={p.id} value={p.id}>{p.name}</option>)}</select></label>}
   <label>Campaña<select value={filters.campaign} onChange={e=>setFilters(f=>({...f,campaign:e.target.value}))}><option value="">Todas</option>{availableCampaigns.map(c=><option key={c.id} value={c.id}>{c.name}{periodLookupEnabled?' · '+(campaignPeriods.get(c.id)||'Sin período'):''}</option>)}</select></label>
+  <label>Ubicación exacta<input value={filters.location} placeholder="Ej. 2H01H04040105" onChange={e=>setFilters(f=>({...f,location:e.target.value}))}/></label>
   <label>Grupo<select value={filters.group} onChange={e=>setFilters(f=>({...f,group:e.target.value}))}><option value="">Todos</option>{Array.from({length:20},(_,i)=><option key={i} value={'grupo'+(i+1)}>Grupo {i+1}</option>)}</select></label>
   <label>Tipo de evento<select value={filters.action} onChange={e=>setFilters(f=>({...f,action:e.target.value}))}><option value="changes">Modificaciones y decisiones</option><option value="all">Todos los eventos</option>{Object.entries(labels).map(([key,label])=><option key={key} value={key}>{label}</option>)}</select></label>
   <button className="primary-button" disabled={busy}>Consultar / actualizar</button>
