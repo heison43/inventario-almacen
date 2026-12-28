@@ -1189,3 +1189,17 @@ tr.selected-row td:first-child { box-shadow: inset 4px 0 0 #0284c7; }
 .reconciliation-table th:nth-child(10),.reconciliation-table td:nth-child(10){min-width:130px;overflow-wrap:anywhere}
 .reconciliation-table th:nth-child(17),.reconciliation-table td:nth-child(17){min-width:200px;overflow-wrap:anywhere}
 .count-team-panel small{display:block;margin-top:5px}
+
+/* V44: explicit disclosure controls and deliberate numeric entry. */
+details>summary{cursor:pointer;list-style:none;display:flex;align-items:center;gap:8px;width:fit-content;max-width:100%;padding:10px 14px;background:#e2e8f0;border:1px solid #cbd5e1;border-radius:10px;font-weight:700;color:#0f172a;margin-block:5px 10px;overflow-wrap:anywhere}
+details>summary::-webkit-details-marker{display:none}
+details>summary::before{content:'▸';font-size:1.15em;flex:none}
+details[open]>summary::before{content:'▾'}
+details>summary:focus-visible{outline:2px solid #0284c7;outline-offset:2px}
+.qty-input,.small-number-input,.manual-quantity{appearance:textfield;-moz-appearance:textfield}
+.qty-input::-webkit-inner-spin-button,.qty-input::-webkit-outer-spin-button,.small-number-input::-webkit-inner-spin-button,.small-number-input::-webkit-outer-spin-button,.manual-quantity::-webkit-inner-spin-button,.manual-quantity::-webkit-outer-spin-button{-webkit-appearance:none;margin:0}
+.campaign-cut-date{display:grid;gap:8px;padding:12px;border:1px solid #cbd5e1;border-radius:12px}
+.campaign-blind-option{margin-block:24px 12px;padding:14px;border:1px solid #cbd5e1;border-radius:12px}
+.inventory-dialog{width:min(92vw,520px);max-height:90vh;overflow:auto;border:1px solid #cbd5e1;border-radius:16px;padding:20px;color:#0f172a;background:white}
+.inventory-dialog::backdrop{background:#0f172a99}
+.inventory-dialog .button-row{margin-top:16px}
